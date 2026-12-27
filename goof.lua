@@ -67,9 +67,8 @@ local DEFAULTS = {
 	Bright = false, NoShake = false, NoGrain = false, Fov = false, FovAmt = 90,
 	AntiAfk = true, Reload = true, UiScale = 100, Theme = 1, Wins = 0, Slot = 0, People = 0, End1 = "", End2 = "",
 }
-local KEEP = {Wins = true, Slot = true, People = true, End1 = true, End2 = true, FarmAt = true, FarmFrom = true, FarmWins = true}
-local ONLY_RESUME = {AutoWin = true, AutoParts = true, AutoSafe = true, AutoBench = true, AutoShoot = true, AutoEscape = true, Join = true, Fly = true, Noclip = true,
-	TwoParts = true, TwoPower = true, TwoWall = true, TwoOut = true, Ending = true}
+local KEEP = {Wins = true, Slot = true, People = true, End1 = true, End2 = true}
+local ONLY_RESUME = {AutoWin = true, AutoParts = true, AutoSafe = true, AutoBench = true, AutoShoot = true, AutoEscape = true, Join = true, Fly = true, Noclip = true}
 local S = {}
 for k, v in pairs(DEFAULTS) do S[k] = v end
 pcall(function()
@@ -736,7 +735,7 @@ function Guard.run(g)
 	return true
 end
 local function autoOn()
-	if TWO then return S.AutoWin or S.TwoParts or S.TwoPower or S.TwoWall or S.TwoOut end
+	if TWO then return S.AutoWin end
 	return S.AutoWin or S.AutoParts or S.AutoSafe or S.AutoBench or S.AutoShoot or S.AutoEscape
 end
 if INGAME then
@@ -838,7 +837,7 @@ function Hide.leave() if isHidden() then Fire.gofan.HideAction:FireServer("Leave
 local Auto = {lured = -99, stuck = nil, land = GAME.land}
 local function wants(k) return S.AutoWin or S[k] end
 function Auto.stop()
-	for _, k in ipairs({"AutoWin", "AutoParts", "AutoSafe", "AutoBench", "AutoShoot", "AutoEscape", "TwoParts", "TwoPower", "TwoWall", "TwoOut"}) do
+	for _, k in ipairs({"AutoWin", "AutoParts", "AutoSafe", "AutoBench", "AutoShoot", "AutoEscape"}) do
 		if S[k] then setS(k, false) end
 	end
 	setS("Join", 1)
@@ -1115,7 +1114,7 @@ local function toLobby()
 	game:GetService("TeleportService"):Teleport(GAME.lobby, LP, {returning = true})
 end
 if INGAME then
-	bind(Fire.gun:WaitForChild("Victory", 30).OnClientEvent, function(_, _, ok, kind)
+	bind(Fire.gun:WaitForChild("Victory", 30).OnClientEvent, function(_, _, ok)
 		local from = workspace:GetAttribute("RunStartedAt")
 		Auto.time = from and workspace:GetServerTimeNow() - from
 		Auto.lost = ok == false
@@ -1361,21 +1360,21 @@ function Two.step()
 		Auto.say("Falling into the pit, that ends the run")
 		return nil
 	end
-	if LP:GetAttribute("Escaped") then return wants("TwoOut") and Two.forest() or nil end
-	if Two.is("WallBroken") then return wants("TwoOut") and Two.ladder() or nil end
-	if Two.is("HammerBuilt") then return wants("TwoWall") and Two.smash() or nil end
+	if LP:GetAttribute("Escaped") then return Two.forest() end
+	if Two.is("WallBroken") then return Two.ladder() end
+	if Two.is("HammerBuilt") then return Two.smash() end
 	if Two.is("HammerCutscene") then
 		Auto.say("Building the sledgehammer")
-		if wants("TwoWall") then Two.atWall() end
+		Two.atWall()
 		return nil
 	end
 	Auto.blocked = nil
-	if wants("TwoParts") and Two.collect() then
+	if Two.collect() then
 		Auto.stuck = nil
 		return true
 	end
 	local mine = Two.carried(LP)
-	if wants("TwoPower") then
+	do
 		local did
 		if mine.Fuse and not Two.is("PowerOn") then
 			did = Two.hand("BreakerBox", "Insert", "the breaker box", "Putting the fuses in", Vector3.new(0, 0, 4), function() return not Two.carried(LP).Fuse end)
@@ -1390,7 +1389,7 @@ function Two.step()
 		end
 	end
 	if Auto.wait() then return nil end
-	Auto.say(wants("TwoPower") and "Waiting for the others" or "Got everything I can carry")
+	Auto.say("Waiting for the others")
 	return nil
 end
 local Queue = {}
@@ -2345,7 +2344,7 @@ function UI.got(n)
 	return S[k]:match("^" .. LP.UserId .. "|(.*)$") or ""
 end
 if LOBBY then every(2, function() UI.got(1) UI.got(2) end) end
-function UI.ending(pg, n, key, id, icon, name, how)
+function UI.ending(pg, n, key, icon, name, how)
 	local c = UI.card(pg, 46)
 	label(c, {Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0, 26, 1, 0), Text = icon, TextSize = 17, TextXAlignment = CENTER})
 	local t = label(c, {Position = UDim2.fromOffset(44, 7), Size = UDim2.new(1, -140, 0, 17), Text = name, Font = F.bold})
@@ -2423,9 +2422,9 @@ do
 	UI.chapter(pg, 1, "Parts, safe, gun, Gofan and the elevator, all by itself")
 	UI.status(pg, 1)
 	UI.heading(pg, "Unlock the 3 endings")
-	UI.ending(pg, 1, "Escaped", "Out1", "🚪", "Escaped", "Shoot Gofan and get out in time")
-	UI.ending(pg, 1, "LeftBehind", "Left1", "🔥", "Left Behind", "Shoot Gofan and let the elevator leave")
-	UI.ending(pg, 1, "Betrayal", "Betrayal", "💔", "Betrayal", "Shoot your teammate instead, needs 2 players")
+	UI.ending(pg, 1, "Escaped", "🚪", "Escaped", "Shoot Gofan and get out in time")
+	UI.ending(pg, 1, "LeftBehind", "🔥", "Left Behind", "Shoot Gofan and let the elevator leave")
+	UI.ending(pg, 1, "Betrayal", "💔", "Betrayal", "Shoot your teammate instead, needs 2 players")
 	UI.heading(pg, "Show through walls")
 	UI.kinds(pg, {{"Goof", "Gofan"}, {"Part", "Gun parts", "EspPart"}, {"Goal", "Bench, safe, lift", "EspGoal"}, {"Code", "Safe code"}, {"Drawer", "Drawers to check"}, {"Hide", "Hiding spots"}})
 	UI.heading(pg, "Go there")
@@ -2452,8 +2451,8 @@ do
 	UI.status(pg, 2)
 	UI.heading(pg, "Premium wins this chapter in 5 seconds")
 	UI.heading(pg, "Unlock the 2 endings")
-	UI.ending(pg, 2, "Escaped", "Out2", "🚪", "Escaped", "Get out through the sewer")
-	UI.ending(pg, 2, "LeftBehind", "Left2", "🔥", "Left Behind", "Stay when a teammate gets out, needs 2 players")
+	UI.ending(pg, 2, "Escaped", "🚪", "Escaped", "Get out through the sewer")
+	UI.ending(pg, 2, "LeftBehind", "🔥", "Left Behind", "Stay when a teammate gets out, needs 2 players")
 	UI.heading(pg, "Show through walls")
 	UI.kinds(pg, {{"Goof", "Mr. Quacker"}, {"Part", "Fuses, hammer", "EspFuse"}, {"Goal", "Box, bench, wall", "EspPlace"}, {"Hide", "Hiding spots"}})
 	UI.heading(pg, "Go there")
