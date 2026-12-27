@@ -42,8 +42,8 @@ local THEMES = {
 }
 local CATS = {
 	{id = "Goof", key = "EspGoof", name = HIM, col = Color3.fromRGB(255, 62, 62)},
-	{id = "Part", key = "EspPart", name = TWO and "Fuses, hammer" or "Gun parts", col = Color3.fromRGB(255, 214, 80)},
-	{id = "Goal", key = "EspGoal", name = TWO and "Box, bench, wall" or "Bench, safe, lift", col = Color3.fromRGB(90, 226, 255)},
+	{id = "Part", key = TWO and "EspFuse" or "EspPart", name = TWO and "Fuses, hammer" or "Gun parts", col = Color3.fromRGB(255, 214, 80)},
+	{id = "Goal", key = TWO and "EspPlace" or "EspGoal", name = TWO and "Box, bench, wall" or "Bench, safe, lift", col = Color3.fromRGB(90, 226, 255)},
 	{id = "Code", key = "EspCode", hotel = true, name = "Safe code", col = Color3.fromRGB(255, 130, 220)},
 	{id = "Player", key = "EspPlayer", name = "Players", col = Color3.fromRGB(110, 170, 255)},
 	{id = "Drawer", key = "EspSpots", hotel = true, name = "Drawers to check", col = Color3.fromRGB(255, 160, 90)},
@@ -56,7 +56,7 @@ local DEFAULTS = {
 	After = 1, Join = 1, CGoofs = 1, CSpeed = 1, CHear = 1, CHide = true,
 	Guard = true, GuardDist = 55, GuardNear = false, AutoTaser = true, AutoBreath = true,
 	Alerts = true, AlertSound = true, AlertEdge = true, AlertBuzz = true,
-	Esp = true, EspGoof = true, EspPart = true, EspGoal = true, EspCode = true, EspPlayer = true, EspSpots = true, EspHide = false,
+	Esp = true, EspGoof = true, EspPart = true, EspGoal = true, EspCode = true, EspPlayer = true, EspSpots = true, EspHide = false, EspFuse = true, EspPlace = true,
 	EspGlow = true, EspLine = false, EspRange = 400, EspText = 13,
 	Mini = true, MiniX = 14, MiniY = 64,
 	Stamina = true, Speed = false, SpeedAmt = 30, Noclip = false, Fly = false, FlyAmt = 45, Jump = false, Third = false, ThirdAmt = 10, Instant = false,
@@ -64,7 +64,8 @@ local DEFAULTS = {
 	AntiAfk = true, Reload = true, UiScale = 100, Theme = 1, Wins = 0, Slot = 0, People = 0,
 }
 local KEEP = {Wins = true, Slot = true, People = true, FarmAt = true, FarmFrom = true, FarmWins = true}
-local ONLY_RESUME = {AutoWin = true, AutoParts = true, AutoSafe = true, AutoBench = true, AutoShoot = true, AutoEscape = true, Join = true, Fly = true, Noclip = true}
+local ONLY_RESUME = {AutoWin = true, AutoParts = true, AutoSafe = true, AutoBench = true, AutoShoot = true, AutoEscape = true, Join = true, Fly = true, Noclip = true,
+	TwoParts = true, TwoPower = true, TwoWall = true, TwoOut = true}
 local S = {}
 for k, v in pairs(DEFAULTS) do S[k] = v end
 pcall(function()
@@ -725,7 +726,10 @@ function Guard.run(g)
 	go(p)
 	return true
 end
-local function autoOn() return S.AutoWin or S.AutoParts or S.AutoSafe or S.AutoBench or S.AutoShoot or S.AutoEscape end
+local function autoOn()
+	if TWO then return S.AutoWin or S.TwoParts or S.TwoPower or S.TwoWall or S.TwoOut end
+	return S.AutoWin or S.AutoParts or S.AutoSafe or S.AutoBench or S.AutoShoot or S.AutoEscape
+end
 if INGAME then
 	bind(RunService.Heartbeat, function()
 		readGoofs()
@@ -825,7 +829,9 @@ function Hide.leave() if isHidden() then Fire.gofan.HideAction:FireServer("Leave
 local Auto = {lured = -99, stuck = nil, land = GAME.land}
 local function wants(k) return S.AutoWin or S[k] end
 function Auto.stop()
-	for _, k in ipairs({"AutoWin", "AutoParts", "AutoSafe", "AutoBench", "AutoShoot", "AutoEscape"}) do setS(k, false) end
+	for _, k in ipairs({"AutoWin", "AutoParts", "AutoSafe", "AutoBench", "AutoShoot", "AutoEscape", "TwoParts", "TwoPower", "TwoWall", "TwoOut"}) do
+		if S[k] then setS(k, false) end
+	end
 	setS("Join", 1)
 	Status.set(nil)
 	Auto.setDown()
@@ -1226,6 +1232,10 @@ function Auto.step()
 	return nil
 end
 local Queue = {}
+function Queue.chapter()
+	local n = 1
+	return n
+end
 function Queue.pick()
 	local all, r = find(workspace, "Lobby", "Elevators"), root()
 	local best, bd
@@ -1278,7 +1288,7 @@ function Queue.step()
 			return nil
 		end
 		Queue.since = Queue.since or os.clock()
-		local chapter = 1
+		local chapter = Queue.chapter()
 		if e:GetAttribute("ChapterHost") == LP.UserId and e:GetAttribute("Chapter") ~= chapter and e:GetAttribute("State") ~= "Departing" then
 			Auto.say("Picking chapter " .. chapter)
 			ReplicatedStorage.LobbyRemotes.PickChapter:FireServer(chapter)
@@ -1882,7 +1892,7 @@ do
 end
 draggable(head, wrap)
 local side = new("Frame", {Position = UDim2.fromOffset(10, 58), Size = UDim2.fromOffset(116, H - 68), BackgroundTransparency = 1, ZIndex = 4, Parent = win})
-local marker = new("Frame", {Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = WHITE, ZIndex = 1, Parent = side}, {corner(12), accent(20)})
+local marker = new("Frame", {Size = UDim2.new(1, 0, 0, 31), BackgroundColor3 = WHITE, ZIndex = 1, Parent = side}, {corner(12), accent(20)})
 local body = new("Frame", {Position = UDim2.fromOffset(134, 58), Size = UDim2.fromOffset(W - 144, H - 68), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 4, Parent = win})
 function UI.show(id)
 	if UI.open == id then return end
@@ -1900,9 +1910,9 @@ function UI.show(id)
 end
 local function nextOrder() UI.order = UI.order + 1 return UI.order end
 function UI.page(id, icon, text)
-	local y = UI.tabs * 38
+	local y = UI.tabs * 33
 	UI.tabs = UI.tabs + 1
-	local b = new("TextButton", {Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 2, Parent = side})
+	local b = new("TextButton", {Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 31), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 2, Parent = side})
 	label(b, {Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0, 20, 1, 0), Text = icon, TextSize = 14, TextXAlignment = CENTER})
 	local t = label(b, {Position = UDim2.fromOffset(37, 0), Size = UDim2.new(1, -38, 1, 0), Text = text, TextSize = 13, Font = F.bold, TextColor3 = C.sub})
 	tinted[#tinted + 1] = function() t.TextColor3 = UI.open == id and WHITE or C.sub end
@@ -2073,29 +2083,110 @@ function UI.values(pg, names)
 	end
 	return vals
 end
-do
-	local pg = UI.page("home", "🏠", "Home")
+function UI.big(pg, icon, title, get, press)
 	local big = new("TextButton", {Size = UDim2.new(1, 0, 0, 62), BackgroundColor3 = "card", BackgroundTransparency = 0.15, Text = "", AutoButtonColor = false, ClipsDescendants = true, LayoutOrder = nextOrder(), Parent = pg}, {corner(16), stroke("line", 1.4, 0.35)})
 	local glow = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 1, Parent = big}, {corner(16), accent(15)})
-	label(big, {Position = UDim2.fromOffset(14, 0), Size = UDim2.new(0, 36, 1, 0), Text = "🏆", TextSize = 26, TextXAlignment = CENTER, ZIndex = 3})
-	local t1 = label(big, {Position = UDim2.fromOffset(60, 12), Size = UDim2.new(1, -140, 0, 20), Text = "AUTO WIN", Font = F.black, TextSize = 17, TextColor3 = WHITE, ZIndex = 3})
+	label(big, {Position = UDim2.fromOffset(14, 0), Size = UDim2.new(0, 36, 1, 0), Text = icon, TextSize = 26, TextXAlignment = CENTER, ZIndex = 3})
+	label(big, {Position = UDim2.fromOffset(60, 12), Size = UDim2.new(1, -140, 0, 20), Text = title, Font = F.black, TextSize = 17, TextColor3 = WHITE, ZIndex = 3})
 	local t2 = label(big, {Position = UDim2.fromOffset(60, 32), Size = UDim2.new(1, -140, 0, 16), TextSize = 11, TextColor3 = WHITE, TextTransparency = 0.15, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3})
 	local st = label(big, {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 0), Size = UDim2.new(0, 60, 1, 0), Font = F.black, TextSize = 16, TextColor3 = WHITE, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3})
 	UI.squish(big)
-	local function on() return S.AutoWin and (INGAME or S.Join > 1) end
+	local was
 	local function show()
-		tween(glow, 0.3, {BackgroundTransparency = on() and 0 or 1})
-		st.Text = on() and "ON" or "OFF"
+		local on, sub, word = get()
+		t2.Text, st.Text = sub, word or (on and "ON" or "OFF")
+		if on ~= was then
+			was = on
+			tween(glow, 0.3, {BackgroundTransparency = on and 0 or 1})
+		end
 	end
 	onSetting("AutoWin", show)
 	onSetting("Join", show)
-	if LOBBY then t1.Text = "AUTO FARM" end
+	UI.live[#UI.live + 1] = show
 	bind(big.Activated, function()
+		local on = get()
+		play("switch.wav", 0.4, on and 0.9 or 1.2)
+		press(on and true or false)
+		show()
+	end)
+end
+function UI.chapter(pg, n, sub)
+	local here = n == 1 and MAIN or n == 2 and TWO
+	UI.big(pg, "🏆", LOBBY and "AUTO FARM CHAPTER " .. n or "AUTO WIN", function()
+		local on = S.AutoWin and (here or LOBBY and S.Join > 1 and (S.Join == 3 and 1 or Queue.chapter()) == n) or false
+		return on, on and Auto.msg or sub
+	end, function(on)
+		if here then return setS("AutoWin", not on) end
+		if not LOBBY then return toast("This one is for chapter " .. n, RED) end
+		if on then
+			setS("Join", 1)
+			setS("AutoWin", false)
+			return
+		end
+		if S.Join == 1 or n == 2 then setS("Join", 2) end
+		setS("AutoWin", true)
+	end)
+end
+function UI.status(pg, n)
+	local here = n == 1 and MAIN or n == 2 and TWO
+	local c = UI.card(pg, 30)
+	new("Frame", {AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 13, 0.5, 0), Size = UDim2.fromOffset(8, 8), BackgroundColor3 = here and GREEN or GOLD, Parent = c}, {corner(4)})
+	label(c, {Position = UDim2.fromOffset(30, 0), Size = UDim2.new(1, -40, 1, 0), TextSize = 11, Font = F.bold, TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = here and "You are in chapter " .. n .. ", everything here works right now" or (LOBBY and "Works in chapter " .. n .. ": take an elevator and pick it there" or "Works in chapter " .. n .. ", you are in the other one")})
+end
+function UI.kinds(pg, list)
+	local t = {}
+	for i, x in ipairs(list) do t[i] = {key = x[3] or CAT[x[1]].key, col = CAT[x[1]].col, name = x[2]} end
+	UI.tiles(pg, t, 2)
+end
+function UI.jump(n, get)
+	return function()
+		if not (n == 1 and MAIN or n == 2 and TWO) then return toast("Only inside chapter " .. n, RED) end
+		local at = isAlive() and get()
+		if not at then return toast("Not available right now", RED) end
+		if isHidden() then return toast("Leave the hiding spot first", RED) end
+		if clearOf(at) < 30 then return toast(HIM .. " is right there", RED) end
+		local p = standNear(at, {4, 5, 3, 6, 8})
+		if p then go(p, at) end
+	end
+end
+do
+	local function goal(name) return function() local _, at = Two.prop(name) return at end end
+	UI.places = {{
+		{"Workbench", UI.jump(1, function() local p = World.benchPrompt() return p and worldPos(p.Parent) end)},
+		{"Safe", UI.jump(1, function() local p = World.safePrompt() return p and worldPos(p.Parent) end)},
+		{"Safe code", UI.jump(1, function() local w = World.wall() return w and w.Position + w.CFrame.LookVector * 4 end)},
+		{"Gun part", UI.jump(1, function()
+			for _, d in ipairs(World.drawers) do if isOpen(d) and World.glows(d) then return d.pos end end
+			return World.sureSpot and World.sureSpot.pos
+		end)},
+		{"Elevator", UI.jump(1, function() local z = World.lift() return z and z.Position end)},
+	}, {
+		{"Breaker box", UI.jump(2, goal("BreakerBox"))},
+		{"Workbench", UI.jump(2, goal("HammerBench"))},
+		{"Cracked wall", UI.jump(2, goal("BreakableWall"))},
+	}}
+end
+function UI.spots(pg, n)
+	local row = {}
+	for i, x in ipairs(UI.places[n]) do
+		row[#row + 1] = x
+		if #row == 3 or i == #UI.places[n] then
+			UI.row(pg, row)
+			row = {}
+		end
+	end
+end
+do
+	local pg = UI.page("home", "🏠", "Home")
+	UI.big(pg, "🏆", LOBBY and "AUTO FARM" or "AUTO WIN", function()
+		if TWO then return false, "For chapter 2 this is part of Premium", "👑" end
+		return S.AutoWin and (INGAME or S.Join > 1) or false,
+			Auto.msg or (MAIN and "Parts, safe, gun, Gofan and the elevator, all by itself" or (TWO and "Fuses, hammer, wall, sewer and forest, all by itself" or "Solo elevator, then wins the run by itself"))
+	end, function(on)
 		if TWO then return toast("Auto win for chapter 2 is part of Premium", GOLD) end
-		play("switch.wav", 0.4, on() and 0.9 or 1.2)
-		if INGAME then
-			setS("AutoWin", not S.AutoWin)
-		elseif on() then
+		if INGAME then return setS("AutoWin", not on) end
+		if on then
 			setS("Join", 1)
 			setS("AutoWin", false)
 		else
@@ -2103,10 +2194,6 @@ do
 			if S.Join == 1 then setS("Join", 2) end
 		end
 	end)
-	UI.live[#UI.live + 1] = function()
-		t2.Text = Auto.msg or (MAIN and "Parts, safe, gun, Gofan and the elevator, all by itself" or (TWO and "Fuses, hammer, wall, sewer and forest, all by itself" or "Solo elevator, then wins the run by itself"))
-		if TWO then t2.Text, st.Text = "For chapter 2 this is part of Premium", "👑" end
-	end
 	if INGAME then
 		if MAIN then
 			local chip = UI.chips(pg, "GUN PARTS", PARTS)
@@ -2145,16 +2232,19 @@ do
 	end
 end
 do
-	local pg = UI.page("auto", "⚡", "Auto")
-	if TWO then UI.heading(pg, "Auto win for chapter 2 is part of Premium") end
-	if not TWO then
+	local pg = UI.page("one", "🏨", "Chapter 1")
+	UI.chapter(pg, 1, "Parts, safe, gun, Gofan and the elevator, all by itself")
+	UI.status(pg, 1)
+	UI.heading(pg, "Show through walls")
+	UI.kinds(pg, {{"Goof", "Gofan"}, {"Part", "Gun parts", "EspPart"}, {"Goal", "Bench, safe, lift", "EspGoal"}, {"Code", "Safe code"}, {"Drawer", "Drawers to check"}, {"Hide", "Hiding spots"}})
+	UI.heading(pg, "Go there")
+	UI.spots(pg, 1)
 	UI.heading(pg, "Single steps, if you don't want the full auto win")
 	UI.toggle(pg, "Find the gun parts", "Searches every drawer, the glowing one first", "AutoParts")
 	UI.toggle(pg, "Open the safe", "Reads the code off the wall and takes the bullets", "AutoSafe")
 	UI.toggle(pg, "Use the workbench", "Drops off the parts and crafts the gun", "AutoBench")
 	UI.toggle(pg, "Shoot Gofan", "Gets behind him, shoots and refills the gun", "AutoShoot")
 	UI.toggle(pg, "Take the elevator", "Gets in as soon as it opens", "AutoEscape")
-	end
 	UI.heading(pg, "When a run is over")
 	UI.segments(pg, "After", {"Stay", "Play again", "Lobby"})
 	UI.heading(pg, "In the lobby, get in this elevator")
@@ -2164,6 +2254,22 @@ do
 	UI.slider(pg, "Gofan speed", "CSpeed", 0.5, 2, 0.05, "x")
 	UI.slider(pg, "His hearing", "CHear", 0.5, 3, 0.05, "x")
 	UI.toggle(pg, "Hiding allowed", nil, "CHide")
+end
+do
+	local pg = UI.page("two", "🦆", "Chapter 2")
+	UI.big(pg, "🏆", "AUTO WIN", function() return false, "For chapter 2 this is part of Premium", "👑" end, function() toast("Auto win for chapter 2 is part of Premium", GOLD) end)
+	UI.status(pg, 2)
+	UI.heading(pg, "Show through walls")
+	UI.kinds(pg, {{"Goof", "Mr. Quacker"}, {"Part", "Fuses, hammer", "EspFuse"}, {"Goal", "Box, bench, wall", "EspPlace"}, {"Hide", "Hiding spots"}})
+	UI.heading(pg, "Go there")
+	UI.spots(pg, 2)
+	UI.heading(pg, "Works in chapter 2 too")
+	for _, x in ipairs({{"🛡️", "Safety", "Escape from Quacker, holding your breath, warnings"}, {"🗺️", "Map", "All rooms and pieces, tap it to go there"}, {"🏃", "Player", "Speed, fly, walk through walls, endless stamina"}}) do
+		local c = UI.card(pg, 40)
+		label(c, {Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0, 24, 1, 0), Text = x[1], TextSize = 15, TextXAlignment = CENTER})
+		label(c, {Position = UDim2.fromOffset(42, 5), Size = UDim2.new(1, -52, 0, 15), Text = x[2], TextSize = 12, Font = F.bold})
+		label(c, {Position = UDim2.fromOffset(42, 20), Size = UDim2.new(1, -52, 0, 14), Text = x[3], TextSize = 11, TextColor3 = "sub"})
+	end
 end
 do
 	local pg = UI.page("safe", "🛡️", "Safety")
@@ -2199,37 +2305,16 @@ do
 	local tip = label(area, {Size = UDim2.fromScale(1, 1), Text = INGAME and "Drawing the map" or "The map works inside the hotel", TextColor3 = "sub", TextXAlignment = CENTER})
 	UI.mapTip = tip
 	local right = new("Frame", {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 8), Size = UDim2.new(0, 114, 1, -16), BackgroundTransparency = 1, Parent = c}, {new("UIListLayout", {Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder})})
-	local function to(name, get)
-		UI.button(right, name, function()
-			local at = INGAME and isAlive() and get()
-			if not at then return toast("Not available right now", RED) end
-			if isHidden() then return toast("Leave the hiding spot first", RED) end
-			if clearOf(at) < 30 then return toast(HIM .. " is right there", RED) end
-			local p = standNear(at, {4, 5, 3, 6, 8})
-			if p then go(p, at) end
-		end, true, {Size = UDim2.new(1, 0, 0, TWO and 27 or 30)})
+	local size = {Size = UDim2.new(1, 0, 0, TWO and 27 or 30)}
+	for _, x in ipairs(UI.places[TWO and 2 or 1]) do UI.button(right, x[1], x[2], true, size) end
+	if #UI.places[TWO and 2 or 1] < 6 then
+		UI.button(right, "Teammate", UI.jump(TWO and 2 or 1, function()
+			for _, pl in ipairs(Players:GetPlayers()) do
+				local r = pl ~= LP and find(pl.Character, "HumanoidRootPart")
+				if r then return r.Position end
+			end
+		end), true, size)
 	end
-	if TWO then
-		local function goal(name) return function() local _, at = Two.prop(name) return at end end
-		to("Breaker box", goal("BreakerBox"))
-		to("Workbench", goal("HammerBench"))
-		to("Cracked wall", goal("BreakableWall"))
-	else
-	to("Workbench", function() local p = World.benchPrompt() return p and worldPos(p.Parent) end)
-	to("Safe", function() local p = World.safePrompt() return p and worldPos(p.Parent) end)
-	to("Safe code", function() local w = World.wall() return w and w.Position + w.CFrame.LookVector * 4 end)
-	to("Gun part", function()
-		for _, d in ipairs(World.drawers) do if isOpen(d) and World.glows(d) then return d.pos end end
-		return World.sureSpot and World.sureSpot.pos
-	end)
-	to("Elevator", function() local z = World.lift() return z and z.Position end)
-	end
-	to("Teammate", function()
-		for _, pl in ipairs(Players:GetPlayers()) do
-			local r = pl ~= LP and find(pl.Character, "HumanoidRootPart")
-			if r then return r.Position end
-		end
-	end)
 	label(right, {Size = UDim2.new(1, 0, 0, TWO and 22 or 30), Text = "Tap the map\nto go there", TextSize = 10, TextColor3 = "sub", TextXAlignment = CENTER, LayoutOrder = 999})
 	UI.toggle(pg, "Small map on the screen", "Drag it wherever you like", "Mini")
 end
