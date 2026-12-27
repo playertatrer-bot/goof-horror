@@ -1115,15 +1115,17 @@ local function toLobby()
 	game:GetService("TeleportService"):Teleport(GAME.lobby, LP, {returning = true})
 end
 if INGAME then
-	bind(Fire.gun:WaitForChild("Victory", 30).OnClientEvent, function(...)
+	bind(Fire.gun:WaitForChild("Victory", 30).OnClientEvent, function(_, _, ok, kind)
 		local from = workspace:GetAttribute("RunStartedAt")
 		Auto.time = from and workspace:GetServerTimeNow() - from
+		Auto.lost = ok == false
 	end)
 end
 function Auto.finish()
 	if not Auto.counted then
 		Auto.counted = true
-		if LP:GetAttribute("Escaped") or workspace:GetAttribute("GofanDefeated") and Auto.inLift() then
+		waitFor(function() return Auto.lost ~= nil end, 0.5)
+		if not Auto.lost and (LP:GetAttribute("Escaped") or workspace:GetAttribute("GofanDefeated") and Auto.inLift()) then
 			setS("Wins", S.Wins + 1)
 			toast((Auto.time and ("Escaped in %.1f seconds! Win number "):format(Auto.time) or "Escaped! Win number ") .. S.Wins, GREEN)
 		end
@@ -1176,7 +1178,7 @@ function Auto.step()
 	end
 	if LP:GetAttribute("EndScreen") then return Auto.finish() end
 	if Auto.stale() then return nil end
-	if Auto.left and workspace:GetAttribute("RunStartedAt") ~= Auto.run then Auto.left, Auto.counted = nil, nil end
+	if Auto.left and workspace:GetAttribute("RunStartedAt") ~= Auto.run then Auto.left, Auto.counted, Auto.lost = nil, nil, nil end
 	Auto.run = workspace:GetAttribute("RunStartedAt")
 	if not isAlive() then return Auto.dead() end
 	if LP:GetAttribute("IntroPlaying") or LP:GetAttribute("TutorialPending") or not Auto.run or #World.drawers == 0 then
@@ -1337,7 +1339,7 @@ function Two.step()
 	end
 	if LP:GetAttribute("EndScreen") then return Auto.finish() end
 	if Auto.stale() then return nil end
-	if Auto.left and Two.is("RunStartedAt") ~= Auto.run then Auto.left, Auto.counted = nil, nil end
+	if Auto.left and Two.is("RunStartedAt") ~= Auto.run then Auto.left, Auto.counted, Auto.lost = nil, nil, nil end
 	Auto.run = Two.is("RunStartedAt")
 	if not isAlive() then return Auto.dead() end
 	if not Auto.run or LP:GetAttribute("IntroPlaying") then
