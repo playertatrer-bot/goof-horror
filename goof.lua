@@ -18,15 +18,22 @@ local LP = Players.LocalPlayer
 local GAME = {
 	lobby = 115294138309655,
 	main = 124370608654419,
+	two = 122257432108029,
 	drawer = 3.2,
+	land = 0.25,
+	sure = "Room129",
 	shot = {{30, 50}, {18, 30}},
 	stun = 36,
-	shotGap = 0.65,
+	shotGap = 0.25,
 	breath = {0.9, 0.75},
 	sees = 78,
 }
 local MAIN = game.PlaceId == GAME.main
 local LOBBY = game.PlaceId == GAME.lobby
+local TWO = game.PlaceId == GAME.two
+local INGAME = MAIN or TWO
+local HIM = TWO and "Quacker" or "Gofan"
+GAME.low = TWO and -1 or 0
 local THEMES = {
 	{name = "Inferno", a = Color3.fromRGB(255, 72, 24), b = Color3.fromRGB(255, 196, 64)},
 	{name = "Phantom", a = Color3.fromRGB(150, 88, 255), b = Color3.fromRGB(255, 92, 214)},
@@ -34,12 +41,12 @@ local THEMES = {
 	{name = "Toxic", a = Color3.fromRGB(48, 206, 104), b = Color3.fromRGB(216, 255, 92)},
 }
 local CATS = {
-	{id = "Goof", key = "EspGoof", name = "Gofan", col = Color3.fromRGB(255, 62, 62)},
-	{id = "Part", key = "EspPart", name = "Gun parts", col = Color3.fromRGB(255, 214, 80)},
-	{id = "Goal", key = "EspGoal", name = "Bench, safe, lift", col = Color3.fromRGB(90, 226, 255)},
-	{id = "Code", key = "EspCode", name = "Safe code", col = Color3.fromRGB(255, 130, 220)},
+	{id = "Goof", key = "EspGoof", name = HIM, col = Color3.fromRGB(255, 62, 62)},
+	{id = "Part", key = "EspPart", name = TWO and "Fuses, hammer" or "Gun parts", col = Color3.fromRGB(255, 214, 80)},
+	{id = "Goal", key = "EspGoal", name = TWO and "Box, bench, wall" or "Bench, safe, lift", col = Color3.fromRGB(90, 226, 255)},
+	{id = "Code", key = "EspCode", hotel = true, name = "Safe code", col = Color3.fromRGB(255, 130, 220)},
 	{id = "Player", key = "EspPlayer", name = "Players", col = Color3.fromRGB(110, 170, 255)},
-	{id = "Drawer", key = "EspDrawer", name = "Unsearched drawers", col = Color3.fromRGB(255, 160, 90)},
+	{id = "Drawer", key = "EspSpots", hotel = true, name = "Drawers to check", col = Color3.fromRGB(255, 160, 90)},
 	{id = "Hide", key = "EspHide", name = "Hiding spots", col = Color3.fromRGB(120, 236, 150)},
 }
 local CAT = {}
@@ -49,13 +56,14 @@ local DEFAULTS = {
 	After = 1, Join = 1, CGoofs = 1, CSpeed = 1, CHear = 1, CHide = true,
 	Guard = true, GuardDist = 55, GuardNear = false, AutoTaser = true, AutoBreath = true,
 	Alerts = true, AlertSound = true, AlertEdge = true, AlertBuzz = true,
-	Esp = true, EspGoof = true, EspPart = true, EspGoal = true, EspCode = true, EspPlayer = true, EspDrawer = false, EspHide = false,
+	Esp = true, EspGoof = true, EspPart = true, EspGoal = true, EspCode = true, EspPlayer = true, EspSpots = true, EspHide = false,
 	EspGlow = true, EspLine = false, EspRange = 400, EspText = 13,
 	Mini = true, MiniX = 14, MiniY = 64,
 	Stamina = true, Speed = false, SpeedAmt = 30, Noclip = false, Fly = false, FlyAmt = 45, Jump = false, Third = false, ThirdAmt = 10, Instant = false,
 	Bright = false, NoShake = false, NoGrain = false, Fov = false, FovAmt = 90,
-	AntiAfk = true, Reload = true, UiScale = 100, Theme = 1, Wins = 0,
+	AntiAfk = true, Reload = true, UiScale = 100, Theme = 1, Wins = 0, Slot = 0, People = 0,
 }
+local KEEP = {Wins = true, Slot = true, People = true, FarmAt = true, FarmFrom = true, FarmWins = true}
 local ONLY_RESUME = {AutoWin = true, AutoParts = true, AutoSafe = true, AutoBench = true, AutoShoot = true, AutoEscape = true, Join = true, Fly = true, Noclip = true}
 local S = {}
 for k, v in pairs(DEFAULTS) do S[k] = v end
@@ -371,14 +379,14 @@ local function readGoofs()
 	end
 	table.sort(Goofs, function(a, b) return a.dist < b.dist end)
 end
-local function clearOf(pos, except)
+local function clearOf(pos, except, all)
 	local best = 9999
 	for _, g in ipairs(Goofs) do
-		if g.m ~= except then best = math.min(best, (g.pos - pos).Magnitude) end
+		if (g.awake or all) and g.m ~= except then best = math.min(best, (g.pos - pos).Magnitude) end
 	end
 	return best
 end
-local WORDS = {Patrol = "patrolling", Investigate = "heard something", Search = "searching", Chase = "chasing", Stunned = "stunned", Dance = "dancing", Jumpscare = "got someone", Enraged = "enraged", Cower = "scared"}
+local WORDS = {Patrol = "patrolling", Investigate = "heard something", Search = "searching", Chase = "chasing", Stunned = "stunned", Dance = "dancing", Jumpscare = "got someone", Enraged = "enraged", Cower = "scared", Grab = "grabbing", Loom = "standing over you", ArmSend = "sending his arm"}
 local function solid(...)
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
@@ -401,9 +409,30 @@ local function fits(p)
 	op.RespectCanCollide = true
 	return #workspace:GetPartBoundsInBox(CFrame.new(p.X, 6, p.Z), Vector3.new(2.2, 4, 2.2), op) == 0
 end
+local Stay = {}
+function Stay.on(p, look)
+	local r = root()
+	if not r then return false end
+	local at = Vector3.new(p.X, 1 + lift(), p.Z)
+	local to = look and Vector3.new(look.X, at.Y, look.Z)
+	Stay.cf = to and (to - at).Magnitude > 0.1 and CFrame.lookAt(at, to) or CFrame.new(at) * r.CFrame.Rotation
+	r.CFrame = Stay.cf
+	r.AssemblyLinearVelocity = Vector3.zero
+	return true
+end
+function Stay.off() Stay.cf = nil end
+if INGAME then
+	bind(RunService.Heartbeat, function()
+		local r = Stay.cf and root()
+		if not r then return end
+		r.CFrame = Stay.cf
+		r.AssemblyLinearVelocity, r.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+	end)
+end
 local function go(p, look)
 	local r = root()
 	if not r then return false end
+	Stay.off()
 	local at = Vector3.new(p.X, (floorAt(p.X, p.Z) or 1) + lift(), p.Z)
 	local to = look and Vector3.new(look.X, at.Y, look.Z)
 	r.CFrame = to and (to - at).Magnitude > 0.1 and CFrame.lookAt(at, to) or CFrame.new(at) * r.CFrame.Rotation
@@ -420,7 +449,7 @@ local function standNear(target, radii)
 		for a = 0, 345, 15 do
 			local p = target + Vector3.new(math.cos(math.rad(a)) * rad, 0, math.sin(math.rad(a)) * rad)
 			local y = fits(p) and floorAt(p.X, p.Z)
-			if y and y > 0 and y < 3 then
+			if y and y > GAME.low and y < 3 then
 				local eye = Vector3.new(p.X, 7, p.Z)
 				local hit = workspace:Raycast(eye, target - eye, solid())
 				local s = rad + ((not hit or (hit.Position - target).Magnitude < 1.6) and 0 or 20)
@@ -433,7 +462,7 @@ local function standNear(target, radii)
 end
 local World = {drawers = {}, spots = {}, hides = {}, rooms = 0}
 local Fire = {}
-if MAIN then
+if INGAME then
 	Fire.gofan = ReplicatedStorage:WaitForChild("GofanRemotes", 30)
 	Fire.gun = ReplicatedStorage:WaitForChild("GunRemotes", 30)
 	Fire.taser = ReplicatedStorage:WaitForChild("TaserRemotes", 30)
@@ -453,13 +482,13 @@ function World.scan()
 		for _, p in ipairs(room:GetDescendants()) do
 			if p:IsA("ProximityPrompt") and p.Parent then
 				if p:GetAttribute("SearchSpot") or p.Parent.Name == "Clicker" then
-					drawers[#drawers + 1] = old[p] or {p = p, room = room, pos = worldPos(p.Parent), furn = above(p, room), fails = 0, again = 0}
+					drawers[#drawers + 1] = old[p] or {p = p, room = room, pos = worldPos(p.Parent), furn = above(p, room), fails = 0}
 				elseif p.Name == "HidePrompt" then
 					local at = worldPos(p.Parent)
 					local key = ("%d %d"):format(at.X, at.Z)
 					if not seen[key] then
 						seen[key] = true
-						hides[#hides + 1] = {p = p, room = room, pos = at, kind = p.ObjectText}
+						hides[#hides + 1] = {p = p, where = (room.Name:gsub("Room", "Room ")), pos = at, kind = p.ObjectText}
 					end
 				end
 			end
@@ -474,12 +503,16 @@ function World.scan()
 			if fits(p) then spots[#spots + 1] = p end
 		end
 	end
-		World.drawers, World.hides, World.spots, World.rooms = drawers, hides, spots, #rooms:GetChildren()
+	World.drawers, World.hides, World.spots, World.rooms = drawers, hides, spots, #rooms:GetChildren()
 end
 if MAIN then
-	every(1.5, function()
-		local rooms = find(workspace, "HotelHallways", "Rooms")
-		if rooms and root() and (os.clock() - born < 15 or World.rooms ~= #rooms:GetChildren() or #World.drawers == 0 or #World.spots < 10) then World.scan() end
+	every(0.4, function()
+		local rooms, age = find(workspace, "HotelHallways", "Rooms"), os.clock() - born
+		if not rooms or not root() or os.clock() < (World.again or 0) then return end
+		if age < 15 or World.rooms ~= #rooms:GetChildren() or #World.drawers == 0 or #World.spots < 10 then
+			World.again = os.clock() + (age < 5 and 0.3 or 1.3)
+			World.scan()
+		end
 	end)
 end
 function World.bench() return find(workspace, "HotelLobby", "CraftingBench") end
@@ -530,6 +563,11 @@ function World.loose()
 	end
 	return t
 end
+function World.gunDrop()
+	local g = workspace:FindFirstChild("DroppedGun")
+	local p = g and g:FindFirstChildWhichIsA("ProximityPrompt", true)
+	if p and p.Enabled then return {name = "gun", p = p, pos = worldPos(p.Parent)} end
+end
 function World.stand(d)
 	if d.stand then return d.stand end
 	local c = d.p.Parent
@@ -568,6 +606,37 @@ function World.parts()
 	o.found = o.gunOut and #PARTS or #PARTS - #o.missing
 	return o
 end
+local function isOpen(d) return d.p.Parent ~= nil and d.p.Enabled end
+function World.hidden()
+	local p = World.parts()
+	if p.gunOut then return 0 end
+	local n = 0
+	for _, name in ipairs(p.missing) do if name ~= "Bullets" then n = n + 1 end end
+	for _, l in ipairs(World.loose()) do if l.name ~= "Bullets" then n = n - 1 end end
+	return n
+end
+function World.sure()
+	if workspace:GetAttribute("Difficulty") == "Hard" then return nil end
+	local run = workspace:GetAttribute("RunStartedAt")
+	if World.sureRun and run ~= World.sureRun then World.sureGone, World.sureOpen = nil, nil end
+	World.sureRun = run
+	local open, all, first = 0, 0, nil
+	for _, d in ipairs(World.drawers) do
+		if d.room.Name == GAME.sure then
+			all = all + 1
+			if isOpen(d) then open, first = open + 1, first or d end
+		end
+	end
+	local hidden = World.hidden()
+	if World.sureOpen then
+		if open < World.sureOpen and hidden < World.sureHidden then World.sureGone = true end
+	elseif open < all and hidden < #PARTS - 1 then
+		World.sureGone = true
+	end
+	World.sureOpen, World.sureHidden = open, hidden
+	return not World.sureGone and hidden > 0 and first or nil
+end
+if MAIN then every(0.4, function() World.sureSpot = World.sure() end) end
 local function tool(name)
 	for _, box in ipairs({LP.Character, LP:FindFirstChildOfClass("Backpack")}) do
 		for _, t in ipairs(box:GetChildren()) do
@@ -578,6 +647,67 @@ end
 local function press(p)
 	p.HoldDuration = 0
 	fireproximityprompt(p)
+end
+local Two = {areas = {}, list = {}, names = {Fuse = "fuse", HammerHead = "hammer head", HammerHandle = "hammer handle", CageKey = "cell key"}}
+function Two.is(k) return workspace:GetAttribute(k) end
+function Two.need(k, n) return Fire.gun and Fire.gun:GetAttribute(k) or n end
+function Two.prop(name, action)
+	local prop = find(workspace, "Basement", "Props", name)
+	for _, p in ipairs(prop and prop:GetDescendants() or {}) do
+		if p:IsA("ProximityPrompt") and (not action or p.ActionText:find(action)) then return p, worldPos(p.Parent) end
+	end
+end
+function Two.items()
+	local t = {}
+	for _, m in ipairs(game:GetService("CollectionService"):GetTagged("Ch2Item")) do
+		local p = m:IsDescendantOf(workspace) and m:FindFirstChildWhichIsA("ProximityPrompt", true)
+		if p and p.Enabled then t[#t + 1] = {name = m:GetAttribute("Item") or m.Name, m = m, p = p, pos = worldPos(p.Parent)} end
+	end
+	return t
+end
+function Two.carried(pl)
+	local n = {}
+	for name in (pl:GetAttribute("Carry") or ""):gmatch("[^,]+") do n[name] = (n[name] or 0) + 1 end
+	return n
+end
+function Two.have()
+	local all = {}
+	for _, pl in ipairs(Players:GetPlayers()) do
+		for name, n in pairs(Two.carried(pl)) do all[name] = (all[name] or 0) + n end
+	end
+	return all
+end
+function Two.where(p)
+	for _, a in ipairs(Two.areas) do
+		if p.X > a.x0 and p.X < a.x1 and p.Z > a.z0 and p.Z < a.z1 then return "the " .. a.name:lower() end
+	end
+	return "the basement"
+end
+function Two.scan()
+	local props, areas = find(workspace, "Basement", "Props"), find(workspace, "Basement", "AreaBounds")
+	if not props or not areas then return end
+	local hides, spots, list = {}, {}, {}
+	for _, a in ipairs(areas:GetChildren()) do
+		if a:IsA("BasePart") then
+			local c, z = a.Position, a.Size / 2
+			list[#list + 1] = {name = a.Name:gsub("(%l)(%u)", "%1 %2"), room = z.X * z.Z > 400, x0 = c.X - z.X, x1 = c.X + z.X, z0 = c.Z - z.Z, z1 = c.Z + z.Z}
+			local p = flat(c)
+			if not fits(p) or not floorAt(p.X, p.Z) then p = standNear(p, {3, 6, 10}) end
+			if p then spots[#spots + 1] = p end
+		end
+	end
+	Two.areas = list
+	for _, p in ipairs(props:GetDescendants()) do
+		if p:IsA("ProximityPrompt") and p.Name == "HidePrompt" and p.Parent then
+			local at = worldPos(p.Parent)
+			hides[#hides + 1] = {p = p, where = Two.where(at), pos = at, kind = p.ObjectText}
+		end
+	end
+	World.hides, World.spots = hides, spots
+end
+if TWO then
+	every(1.3, function() if root() and (os.clock() - born < 15 or #Two.areas < 30 or #World.spots < 20) then Two.scan() end end)
+	every(0.3, function() Two.list = Two.items() end)
 end
 local Guard = {at = -9, low = 0}
 function Guard.best()
@@ -596,10 +726,11 @@ function Guard.run(g)
 	return true
 end
 local function autoOn() return S.AutoWin or S.AutoParts or S.AutoSafe or S.AutoBench or S.AutoShoot or S.AutoEscape end
-if MAIN then
+if INGAME then
 	bind(RunService.Heartbeat, function()
 		readGoofs()
 		if not S.Guard or not isAlive() or isHidden() or LP:GetAttribute("InCutscene") or LP:GetAttribute("EndScreen") then return end
+		if TWO and (Two.is("WallBroken") or LP:GetAttribute("PlayingDead") or LP:GetAttribute("QuackerGrabs")) then return end
 		local now = os.clock()
 		if now - Guard.at < 0.4 then return end
 		for _, g in ipairs(Goofs) do
@@ -609,7 +740,7 @@ if MAIN then
 				if g.dist < limit and Guard.run(g) then
 					if now - (Guard.told or -9) > 4 then
 						Guard.told = now
-						toast(g.mine and "Gofan was after you, moved you away" or "Gofan came close, moved you away", RED)
+						toast(HIM .. (g.mine and " was after you, moved you away" or " came close, moved you away"), RED)
 					end
 					return
 				end
@@ -617,9 +748,32 @@ if MAIN then
 		end
 	end)
 end
+local Start = {}
+function Start.window()
+	local ui = LP.PlayerGui:FindFirstChild("Tutorial")
+	for _, b in ipairs(ui and ui:GetDescendants() or {}) do
+		if b:IsA("TextButton") and b.Text == "X" then return b, ui end
+	end
+end
+function Start.close()
+	local x, ui = Start.window()
+	if not x or Start.shut then return false end
+	Start.shut = true
+	if firesignal then
+		firesignal(x.Activated)
+	else
+		ReplicatedStorage.TutorialRemotes.Done:FireServer()
+		game:GetService("ContextActionService"):UnbindAction("TutorialNoMove")
+		RunService:UnbindFromRenderStep("TutorialMouse")
+		ui:Destroy()
+		LP:SetAttribute("TutorialPending", false)
+	end
+	return true
+end
+if MAIN then every(0.5, function() if autoOn() then Start.close() end end) end
 local Breath = {off = {}, id = 0}
 function Breath.take()
-	if not MAIN or not getconnections or #Breath.off > 0 then return end
+	if not INGAME or not getconnections or #Breath.off > 0 then return end
 	for _, k in ipairs(getconnections(Fire.gofan.BreathStart.OnClientEvent)) do
 		local f = k.Function
 		if f and (debug.info(f, "s") or ""):find("GofanClient") then
@@ -634,7 +788,7 @@ function Breath.give()
 end
 undo.breath = Breath.give
 hooks.AutoBreath = function(v) if v then Breath.take() else Breath.give() end end
-if MAIN then
+if INGAME then
 	every(1, function() if S.AutoBreath then Breath.take() end end)
 	bind(Fire.gofan.BreathStart.OnClientEvent, function(rounds, secs)
 		Breath.id = Breath.id + 1
@@ -665,21 +819,44 @@ function Hide.now()
 	task.wait(settle())
 	press(best.p)
 	local ok = waitFor(isHidden, 1.5)
-	toast(ok and ("Hiding in " .. best.room.Name:gsub("Room", "Room ") .. ", " .. best.kind:lower()) or "The game refused that spot", ok and GREEN or RED)
+	toast(ok and ("Hiding in " .. best.where .. ", " .. best.kind:lower()) or "The game refused that spot", ok and GREEN or RED)
 end
 function Hide.leave() if isHidden() then Fire.gofan.HideAction:FireServer("Leave") end end
-local Auto = {lured = -99, stuck = nil}
+local Auto = {lured = -99, stuck = nil, land = GAME.land}
 local function wants(k) return S.AutoWin or S[k] end
 function Auto.stop()
 	for _, k in ipairs({"AutoWin", "AutoParts", "AutoSafe", "AutoBench", "AutoShoot", "AutoEscape"}) do setS(k, false) end
 	setS("Join", 1)
 	Status.set(nil)
+	Auto.setDown()
 end
+function Auto.setDown()
+	Auto.spot = nil
+	local at = Stay.cf and Stay.cf.Position
+	if not at then return end
+	Stay.off()
+	if isAlive() then go(standNear(at, {0, 2, 4, 6, 8}) or at) end
+end
+undo.auto = Auto.setDown
 function Auto.say(msg)
-		Auto.msg = msg
+	Auto.msg = msg
 	Status.set(msg, Auto.stop)
 end
 local SAFE_GAP = 60
+local QUICK_GAP = 40
+local function use(p, at, look, done, secs)
+	local t = os.clock()
+	local was = Stay.cf
+	Guard.low = t + (secs or 2)
+	Stay.on(at, look)
+	if not was or (was.Position - Stay.cf.Position).Magnitude > 1 then task.wait(Auto.land) end
+	while alive and p.Parent and Guard.at < t and os.clock() - t < (secs or 2) do
+		press(p)
+		if waitFor(done, 0.3) then break end
+	end
+	Guard.low = 0
+	return done() and true or false
+end
 function Auto.lure(target)
 	if os.clock() - Auto.lured < 14 then return false end
 	local best, bs
@@ -692,15 +869,15 @@ function Auto.lure(target)
 	end
 	if not best then return false end
 	Auto.lured = os.clock()
-	Auto.say("Luring Gofan away with a whistle")
+	Auto.say("Luring " .. HIM .. " away with a whistle")
 	go(best)
 	task.wait(settle())
 	Fire.gofan.Whistle:FireServer()
 	task.wait(1.2)
 	return true
 end
-function Auto.clear(pos, what)
-	if clearOf(pos) > SAFE_GAP then return true end
+function Auto.clear(pos, what, gap)
+	if clearOf(pos) > (gap or SAFE_GAP) then return true end
 	Auto.blocked = {pos = pos, what = what}
 	return false
 end
@@ -708,7 +885,7 @@ function Auto.wait()
 	local b = Auto.blocked
 	if not b then return false end
 	Auto.stuck = Auto.stuck or os.clock()
-	Auto.say("Gofan is near " .. b.what .. ", waiting")
+	Auto.say(HIM .. " is near " .. b.what .. ", waiting")
 	if os.clock() - Auto.stuck > 5 then Auto.lure(b.pos) end
 	return true
 end
@@ -716,11 +893,12 @@ function Auto.search(found)
 	local r = root().Position
 	local best, bs, left, any, given = nil, nil, 0, nil, {}
 	for _, d in ipairs(World.drawers) do
-		if d.p.Parent and d.p.Enabled and d.fails >= 4 then given[#given + 1] = d end
-		if d.p.Parent and d.p.Enabled and d.fails < 4 then
+		if isOpen(d) and d.fails >= 4 then
+			given[#given + 1] = d
+		elseif isOpen(d) then
 			left, any = left + 1, d
-			if os.clock() > d.again and clearOf(d.pos) > SAFE_GAP then
-				local s = (d.pos - r).Magnitude - (World.glows(d) and 9999 or 0)
+			if os.clock() > (d.again or 0) and clearOf(d.pos) > SAFE_GAP then
+				local s = (d.pos - r).Magnitude - (World.glows(d) and 9999 or (World.sureSpot and d.room.Name == GAME.sure and 5000 or 0))
 				if not bs or s < bs then best, bs = d, s end
 			end
 		end
@@ -736,28 +914,23 @@ function Auto.search(found)
 	Auto.say(("Searching %s, %d/%d parts"):format(best.room.Name:gsub("Room", "Room "), found, #PARTS))
 	local t = os.clock()
 	go(World.stand(best), best.pos)
-	task.wait(settle())
-	if best.p.Parent and best.p.Enabled then press(best.p) end
-	if waitFor(function() return not best.p.Parent or not best.p.Enabled end, 0.9) then return true end
+	task.wait(math.clamp(LP:GetNetworkPing() * 2 + 0.12, Auto.land, 0.6))
+	if isOpen(best) then press(best.p) end
+	if waitFor(function() return not isOpen(best) end, 0.9) then return true end
 	best.again = os.clock() + 1.5
 	if Guard.at < t then best.fails = best.fails + 1 end
 	return true
 end
+function Auto.take(l)
+	if os.clock() < (Auto.skip or 0) or not Auto.clear(l.pos, "the dropped " .. l.name, QUICK_GAP) then return false end
+	Auto.say("Picking up the dropped " .. l.name)
+	local st = standNear(l.pos, {3, 4, 5, 2})
+	if st and use(l.p, st, l.pos, function() return not l.p.Parent or not l.p.Enabled end, 1.2) then return true end
+	Auto.skip = os.clock() + 1.5
+	return false
+end
 function Auto.pickUp()
-	for _, l in ipairs(World.loose()) do
-		if os.clock() > (Auto.skip or 0) and Auto.clear(l.pos, "the dropped " .. l.name) then
-			Auto.say("Picking up the dropped " .. l.name)
-			local st = standNear(l.pos, {2, 3, 4, 5})
-			if st then
-				local t = os.clock()
-				go(st, l.pos)
-				task.wait(settle())
-				if l.p.Parent then press(l.p) end
-				if waitFor(function() return not l.p.Parent or not l.p.Enabled end, 1) then return true end
-				if Guard.at < t then Auto.skip = os.clock() + 1.5 end
-			end
-		end
-	end
+	for _, l in ipairs(World.loose()) do if Auto.take(l) then return true end end
 	return false
 end
 function Auto.readCode()
@@ -770,9 +943,9 @@ function Auto.readCode()
 		for _, x in ipairs({0, 3, -3, 6, -6}) do
 			local p = wall.Position + out * d + side * x
 			if fits(p) and floorAt(p.X, p.Z) then
-				go(p, wall.Position)
+				Stay.on(p, wall.Position)
 				local t = os.clock()
-				while alive and os.clock() - t < 1.2 and not workspace:GetAttribute("SafeCodeFound") do
+				while alive and os.clock() - t < 1.2 and Guard.at < t and not workspace:GetAttribute("SafeCodeFound") do
 					face(wall.Position)
 					RunService.RenderStepped:Wait()
 				end
@@ -787,30 +960,19 @@ function Auto.safe()
 	local p = World.safePrompt()
 	if not p then return false end
 	local at = worldPos(p.Parent)
-	if not Auto.clear(at, "the safe") then return nil end
+	if not Auto.clear(at, "the safe", QUICK_GAP) then return nil end
 	Auto.say("Opening the safe")
 	local st = standNear(at)
-	if not st then return false end
-	go(st, at)
-	task.wait(settle())
-	press(p)
-	return waitFor(function() return workspace:GetAttribute("SafeOpened") end, 1.5)
+	return st ~= nil and use(p, st, at, function() return workspace:GetAttribute("SafeOpened") end)
 end
 function Auto.useBench(msg, done)
 	local p = World.benchPrompt()
 	if not p then return false end
 	local at = worldPos(p.Parent)
-	if not Auto.clear(at, "the workbench") then return nil end
+	if not Auto.clear(at, "the workbench", QUICK_GAP) then return nil end
 	Auto.say(msg)
-	local r = root()
-	if (flat(r.Position) - flat(at)).Magnitude > 7 then
-		local st = standNear(at)
-		if not st then return false end
-		go(st, at)
-		task.wait(settle())
-	end
-	press(p)
-	return waitFor(done, 1.5)
+	World.benchSpot = World.benchSpot or standNear(at)
+	return World.benchSpot ~= nil and use(p, World.benchSpot, at, done)
 end
 local function sight(from, m)
 	local t = m:FindFirstChild("UpperTorso") or m:FindFirstChild("HumanoidRootPart")
@@ -828,7 +990,7 @@ function Auto.lineUp(g, ranges)
 			local dir = CFrame.Angles(0, math.rad(a), 0):VectorToWorldSpace(back)
 			for d = range[1], range[2], 5 do
 				local p = g.pos + dir * d
-				if clearOf(p, g.m) > 45 and fits(p) then
+				if clearOf(p, g.m, true) > (g.awake and 45 or 18) and fits(p) then
 					local y = floorAt(p.X, p.Z)
 					if y and y > 0 and y < 3 and sight(Vector3.new(p.X, 7, p.Z), g.m) then
 						local s = dir:Dot(back) * 30 - math.abs(d - (range[1] + range[2]) / 2) * 0.3
@@ -854,6 +1016,19 @@ local function fireAt(remote, m)
 	remote:FireServer(head, (at - head).Unit)
 	return true
 end
+function Auto.fire(gun, g, secs)
+	local t = os.clock()
+	local function ammo() return gun:GetAttribute("Ammo") or 0 end
+	local function dead() return not g.m.Parent or g.m:GetAttribute("State") == "Dead" end
+	while os.clock() - t < secs and not dead() and isAlive() and ammo() > 0 and Guard.at < t do
+		equip(gun)
+		local before, shot = ammo(), fireAt(Fire.gun.Shoot, g.m)
+		if not shot then break end
+		waitFor(function() return dead() or ammo() ~= before end, 0.15)
+		if ammo() ~= before then waitFor(dead, GAME.shotGap) end
+	end
+	return dead()
+end
 function Auto.shoot()
 	local gun = tool("Gun")
 	if (gun:GetAttribute("Ammo") or 0) <= 0 then
@@ -874,18 +1049,14 @@ function Auto.shoot()
 		return nil
 	end
 	Auto.say(#Goofs > 1 and ("Shooting, %d Gofans left"):format(#Goofs) or "Shooting Gofan")
-	local dead = function() return not g.m.Parent or g.m:GetAttribute("State") == "Dead" end
 	equip(gun)
 	Guard.low = os.clock() + 3.5
-	go(spot, g.root.Position)
-	task.wait(settle())
-	for _ = 1, 3 do
-		if dead() or not isAlive() or (gun:GetAttribute("Ammo") or 0) <= 0 or Guard.at > Guard.low - 3.5 then break end
-		local shot = fireAt(Fire.gun.Shoot, g.m)
-		if not shot or waitFor(dead, GAME.shotGap) then break end
-	end
+	Stay.on(spot, g.root.Position)
+	task.wait(Auto.land)
+	local dead = Auto.fire(gun, g, 2.2)
 	Guard.low = 0
-	if dead() then
+	Stay.off()
+	if dead then
 		toast(#Goofs > 1 and "One Gofan down" or "Gofan is down", GREEN)
 	elseif isAlive() and g.m.Parent and (g.m:GetAttribute("ChaseTarget") == LP.UserId or (g.root.Position - root().Position).Magnitude < 40) then
 		Guard.run()
@@ -895,6 +1066,7 @@ end
 if MAIN then
 	every(0.1, function()
 		local g = Goofs[1]
+		if wants("AutoShoot") and tool("Gun") then return end
 		if not S.AutoTaser or S.Guard or not g or not g.mine or g.stunned or g.dist > GAME.stun or not isAlive() or isHidden() then return end
 		local t = tool("Taser")
 		if not t or not sight(LP.Character.Head.Position, g.m) then return end
@@ -914,12 +1086,8 @@ end
 function Auto.escape()
 	local zone = World.lift()
 	if not zone then return false end
-	if not workspace:GetAttribute("ElevatorOpen") then
-		Auto.say("Gofan is down, waiting for the elevator")
-		return nil
-	end
 	if Auto.inLift() then
-		Auto.say("In the elevator, going up")
+		Auto.say(workspace:GetAttribute("ElevatorOpen") and "In the elevator, going up" or "In the elevator, waiting for the doors")
 		return nil
 	end
 	Auto.say("Taking the elevator")
@@ -931,12 +1099,18 @@ local function toLobby()
 	pcall(function() Fire.lives.LeavingToLobby:FireServer() end)
 	game:GetService("TeleportService"):Teleport(GAME.lobby, LP, {returning = true})
 end
+if INGAME then
+	bind(Fire.gun:WaitForChild("Victory", 30).OnClientEvent, function()
+		local from = workspace:GetAttribute("RunStartedAt")
+		Auto.time = from and workspace:GetServerTimeNow() - from
+	end)
+end
 function Auto.finish()
 	if not Auto.counted then
 		Auto.counted = true
-		if workspace:GetAttribute("GofanDefeated") and Auto.inLift() then
+		if LP:GetAttribute("Escaped") or workspace:GetAttribute("GofanDefeated") and Auto.inLift() then
 			setS("Wins", S.Wins + 1)
-			toast("Escaped! Win number " .. S.Wins, GREEN)
+			toast((Auto.time and ("Escaped in %.1f seconds! Win number "):format(Auto.time) or "Escaped! Win number ") .. S.Wins, GREEN)
 		end
 	end
 	Auto.say(({"Run finished", "Run finished, starting the next one", "Run finished, back to the lobby"})[S.After])
@@ -948,6 +1122,12 @@ function Auto.finish()
 	return nil
 end
 function Auto.dead()
+	Stay.off()
+	Auto.spot = nil
+	if not Auto.run then
+		Auto.say("Waiting for the match to start")
+		return nil
+	end
 	Auto.say((LP:GetAttribute("Lives") or 0) > 0 and "Caught, waiting for the next life" or "Out of lives")
 	if (LP:GetAttribute("Lives") or 0) > 0 or S.After == 1 or Auto.left then return nil end
 	if S.After == 2 and Fire.lives:GetAttribute("PlayAgainOpen") then
@@ -964,7 +1144,7 @@ function Auto.dead()
 end
 function Auto.stale()
 	local p = World.parts()
-	local now = ("%d %d %s %s %d %s"):format(p.found, p.onBench, tostring(p.gunOut), tostring(LP:GetAttribute("Lives")), #Goofs, tostring(workspace:GetAttribute("RunStartedAt")))
+	local now = ("%d %d %s %s %d %s %s"):format(p.found, p.onBench, tostring(p.gunOut), tostring(LP:GetAttribute("Lives")), #Goofs, tostring(workspace:GetAttribute("RunStartedAt")), tostring(workspace:GetAttribute("FunnelStage")))
 	if now ~= Auto.state then Auto.state, Auto.since = now, os.clock() end
 	if not S.AutoWin or S.After == 1 or os.clock() - Auto.since < 180 then return false end
 	Auto.say("This run is stuck, going back to the lobby")
@@ -976,6 +1156,7 @@ end
 function Auto.step()
 	if not autoOn() then
 		if Auto.msg then Auto.say(nil) end
+		Auto.setDown()
 		return nil
 	end
 	if LP:GetAttribute("EndScreen") then return Auto.finish() end
@@ -997,7 +1178,16 @@ function Auto.step()
 	end
 	local p = World.parts()
 	if p.gunOut then
-		if tool("Gun") and wants("AutoShoot") then return Auto.shoot() end
+		if tool("Gun") and wants("AutoShoot") then
+			return Auto.shoot()
+		end
+		local drop = not tool("Gun") and World.gunDrop()
+		if drop and wants("AutoShoot") then
+			Auto.blocked = nil
+			if Auto.take(drop) then Auto.stuck = nil return true end
+			Auto.wait()
+			return nil
+		end
 		Auto.say(tool("Gun") and "The gun is ready" or "Someone else has the gun")
 		return nil
 	end
@@ -1079,7 +1269,22 @@ function Queue.step()
 	local name = LP:GetAttribute("LobbyElevator")
 	local e = name and find(workspace, "Lobby", "Elevators", name)
 	if e then
+		if Queue.went and Queue.went ~= S.Join and e:GetAttribute("State") ~= "Departing" then
+			Queue.went = nil
+			Auto.say("Changing the elevator")
+			ReplicatedStorage.LobbyRemotes.LeaveElevator:FireServer()
+			waitFor(function() return LP:GetAttribute("LobbyElevator") == nil end, 3)
+			task.wait(0.5)
+			return nil
+		end
 		Queue.since = Queue.since or os.clock()
+		local chapter = 1
+		if e:GetAttribute("ChapterHost") == LP.UserId and e:GetAttribute("Chapter") ~= chapter and e:GetAttribute("State") ~= "Departing" then
+			Auto.say("Picking chapter " .. chapter)
+			ReplicatedStorage.LobbyRemotes.PickChapter:FireServer(chapter)
+			waitFor(function() return e:GetAttribute("Chapter") == chapter end, 1)
+			return nil
+		end
 		if e:GetAttribute("State") == "Departing" then
 			Auto.say("Going down")
 		elseif e:GetAttribute("Custom") and (e:GetAttribute("TimeLeft") or -1) < 0 then
@@ -1110,6 +1315,7 @@ function Queue.step()
 		return nil
 	end
 	Auto.say("Getting in the elevator")
+	Queue.went = S.Join
 	local r, z = root(), pick.Zone.Position
 	r.CFrame = CFrame.new(z.X, r.Position.Y, z.Z)
 	r.AssemblyLinearVelocity = Vector3.zero
@@ -1128,9 +1334,11 @@ if LOBBY then
 		end)
 	end)
 end
+Auto.play = MAIN and Auto.step or Queue.step
+if TWO then Auto.play = function() end end
 task.spawn(function()
 	while alive do
-		local ok, did = pcall(MAIN and Auto.step or Queue.step)
+		local ok, did = pcall(Auto.play)
 		if not ok then
 			task.wait(0.5)
 		end
@@ -1138,14 +1346,14 @@ task.spawn(function()
 	end
 end)
 local Alert = {heat = 0}
-if MAIN then
+if INGAME then
 	every(0.1, function()
 		local g = Goofs[1]
 		for _, x in ipairs(Goofs) do if x.mine then g = x break end end
 		local show = S.Alerts and g and g.awake and isAlive() and not LP:GetAttribute("EndScreen") and not CALM[g.state] and (g.mine or (g.dist < 60 and not isHidden()))
 		if show then
 			Alert.heat = g.mine and math.clamp(1.25 - g.dist / 90, 0.45, 1) or math.clamp(1 - g.dist / 60, 0.05, 0.5)
-			Banner.show(g.stunned and "GOFAN IS STUNNED" or (g.mine and "GOFAN IS CHASING YOU" or "Gofan is close"), ("%d studs away, %s"):format(g.dist, WORDS[g.state] or tostring(g.state):lower()), g.pos)
+			Banner.show(g.stunned and HIM:upper() .. " IS STUNNED" or (g.mine and HIM:upper() .. " IS CHASING YOU" or HIM .. " is close"), ("%d studs away, %s"):format(g.dist, WORDS[g.state] or tostring(g.state):lower()), g.pos)
 			if g.mine and not Alert.was then
 				if S.AlertSound then play("electronicpingshort.wav", 1, 0.6) end
 				buzz()
@@ -1160,27 +1368,49 @@ end
 local Esp = {want = {}, tags = {}, glows = {}}
 function Esp.scan()
 	local want = {}
-	local function add(key, cat, text, part, model)
-		if S[CAT[cat].key] then want[key] = {cat = CAT[cat], text = text, part = part, model = model} end
+	local function add(key, cat, text, part, model, glow)
+		if S[CAT[cat].key] then want[key] = {cat = CAT[cat], text = text, part = part, model = model, glow = model or glow} end
 	end
 	if S.Esp and MAIN then
 		local me = root()
 		for i, g in ipairs(Goofs) do add(g.m, "Goof", #Goofs > 1 and "GOFAN " .. i or "GOFAN", g.root, g.m) end
 		local gone = workspace:GetAttribute("GofanDefeated")
 		if not gone then
-			for _, d in ipairs(World.drawers) do
-				if d.p.Parent and d.p.Enabled and World.glows(d) then add(d.p, "Part", "GUN PART", d.p.Parent) end
-			end
-			for _, l in ipairs(World.loose()) do add(l.p, "Part", l.name:upper() .. " (dropped)", l.p.Parent) end
-			if S.EspDrawer and me then
-				local near = {}
-				for _, d in ipairs(World.drawers) do if d.p.Parent and d.p.Enabled then near[#near + 1] = {d, (d.pos - me.Position).Magnitude} end end
-				table.sort(near, function(a, b) return a[2] < b[2] end)
-				for i = 1, math.min(#near, 18) do
-					local d = near[i][1]
-					if not want[d.p] then add(d.p, "Drawer", "Drawer", d.p.Parent) end
+			local sure, rooms, near = World.sureSpot and World.sureSpot.room, {}, {}
+			if me and World.hidden() > 0 then
+				for _, d in ipairs(World.drawers) do
+					if isOpen(d) then
+						if World.glows(d) then
+							add(d.p, "Part", "GUN PART", d.p.Parent)
+							if d.room == sure then sure = nil end
+						else
+							local r = rooms[d.room]
+							if not r then
+								r = {room = d.room, list = {}, dist = 9999}
+								rooms[d.room] = r
+								near[#near + 1] = r
+							end
+							r.list[#r.list + 1] = d
+							r.dist = math.min(r.dist, (d.pos - me.Position).Magnitude)
+						end
+					end
 				end
 			end
+			table.sort(near, function(a, b) return a.dist < b.dist end)
+			for i, r in ipairs(near) do
+				local gold = r.room == sure
+				local cat = gold and "Part" or "Drawer"
+				if r.dist > 40 then
+					if gold or i <= 6 then add(r.room, cat, gold and "GUN PART in " .. r.room.Name:gsub("Room", "Room ") or (#r.list > 1 and #r.list .. " drawers" or "Drawer"), r.list[1].p.Parent) end
+				else
+					local count, first = {}, {}
+					for _, d in ipairs(r.list) do count[d.furn], first[d.furn] = (count[d.furn] or 0) + 1, first[d.furn] or d end
+					for furn, d in pairs(first) do add(furn, cat, gold and "Part in here?" or (count[furn] > 1 and count[furn] .. " drawers" or "Drawer"), d.p.Parent) end
+				end
+			end
+			for _, l in ipairs(World.loose()) do add(l.p, "Part", l.name:upper() .. " (dropped)", l.p.Parent) end
+			local drop = World.gunDrop()
+			if drop then add(drop.p, "Part", "GUN (dropped)", drop.p.Parent) end
 			local b, s = World.benchPrompt(), World.safePrompt()
 			if b then add(b, "Goal", "Workbench", b.Parent) end
 			if s and not workspace:GetAttribute("SafeOpened") then add(s, "Goal", "Safe " .. (World.code() or ""), s.Parent) end
@@ -1189,6 +1419,28 @@ function Esp.scan()
 		end
 		local z = World.lift()
 		if z and (gone or workspace:GetAttribute("ElevatorOpen")) then add(z, "Goal", "ELEVATOR", z) end
+	end
+	if S.Esp and TWO then
+		for i, g in ipairs(Goofs) do add(g.m, "Goof", #Goofs > 1 and "MR. QUACKER " .. i or "MR. QUACKER", g.root, g.m) end
+		local out, open = LP:GetAttribute("Escaped"), Two.is("WallBroken")
+		if not open then
+			local cell = not Two.is("CageOpen") and "Hammer" .. tostring(Two.is("CagedPiece"))
+			for _, i in ipairs(Two.list) do if i.p.Parent then add(i.p, "Part", (Two.names[i.name] or i.name):upper() .. (i.name == cell and " (in the cell)" or ""), i.p.Parent, nil, i.m) end end
+			local box, bench, wall = Two.prop("BreakerBox"), Two.prop("HammerBench"), Two.prop("BreakableWall")
+			if box and not Two.is("PowerOn") then add(box, "Goal", ("Breaker box %d/%d"):format(Two.is("FusesIn") or 0, Two.need("Fuses", 5)), box.Parent) end
+			if bench and not Two.is("HammerBuilt") then add(bench, "Goal", "Workbench", bench.Parent) end
+			if wall then add(wall, "Goal", ("Cracked wall %d/%d"):format(Two.is("WallHits") or 0, Two.need("WallHits", 9)), wall.Parent) end
+		else
+			if not Two.sign then
+				Two.sign = new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.one, Parent = workspace.CurrentCamera})
+				undo.sign = function() Two.sign:Destroy() end
+			end
+			Two.sign.Position = out and Vector3.new(600, 43, 826) or Vector3.new(600, 0, 389)
+			add(Two.sign, "Goal", out and "END OF THE PATH" or "LADDER OUT", Two.sign)
+		end
+	end
+	if S.Esp and INGAME then
+		local me = root()
 		if S.EspHide and me then
 			local near = {}
 			for _, h in ipairs(World.hides) do if h.p.Parent and h.p.Enabled then near[#near + 1] = {h, (h.pos - me.Position).Magnitude} end end
@@ -1201,7 +1453,7 @@ function Esp.scan()
 			local c = pl ~= LP and pl.Character
 			local h = c and c:FindFirstChild("Head")
 			if h then
-				local carry = pl:GetAttribute("Carrying") or ""
+				local carry = pl:GetAttribute(TWO and "Carry" or "Carrying") or ""
 				add(pl, "Player", pl.DisplayName .. (carry ~= "" and "  [" .. carry:gsub(",", ", ") .. "]" or ""), h, c)
 			end
 		end
@@ -1228,14 +1480,15 @@ function Esp.scan()
 			Esp.tags[key] = tag
 		end
 		if tag.gui.Adornee ~= w.part then tag.gui.Adornee = w.part end
+		if tag.w and tag.w.cat ~= w.cat then tag.text.TextColor3, tag.dot.BackgroundColor3 = w.cat.col, w.cat.col end
 		tag.w = w
-		if w.model and S.EspGlow then
+		if w.glow and S.EspGlow then
 			local hl = Esp.glows[key]
 			if not hl then
 				hl = new("Highlight", {FillColor = w.cat.col, OutlineColor = WHITE, FillTransparency = 0.55, OutlineTransparency = 0.1, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Parent = espBox})
 				Esp.glows[key] = hl
 			end
-			if hl.Adornee ~= w.model then hl.Adornee = w.model end
+			if hl.Adornee ~= w.glow then hl.Adornee = w.glow end
 		end
 	end
 end
@@ -1277,8 +1530,9 @@ function Map.read()
 		local hx, hz = (math.abs(r.X) * s.X + math.abs(l.X) * s.Z) / 2, (math.abs(r.Z) * s.X + math.abs(l.Z) * s.Z) / 2
 		rects[#rects + 1] = {x0 = part.Position.X - hx, x1 = part.Position.X + hx, z0 = part.Position.Z - hz, z1 = part.Position.Z + hz, kind = kind, name = name}
 	end
-	for _, p in ipairs(find(workspace, "HotelHallways", "Floors"):GetChildren()) do add(p, "hall") end
-	for _, r in ipairs(find(workspace, "HotelHallways", "Rooms"):GetChildren()) do add(find(r, "Shell", "Floor"), "room", tostring(r:GetAttribute("RoomNumber") or "")) end
+	for _, a in ipairs(Two.areas) do rects[#rects + 1] = {x0 = a.x0, x1 = a.x1, z0 = a.z0, z1 = a.z1, kind = a.room and "room" or "hall", name = a.room and a.name} end
+	for _, p in ipairs(TWO and {} or find(workspace, "HotelHallways", "Floors"):GetChildren()) do add(p, "hall") end
+	for _, r in ipairs(TWO and {} or find(workspace, "HotelHallways", "Rooms"):GetChildren()) do add(find(r, "Shell", "Floor"), "room", tostring(r:GetAttribute("RoomNumber") or "")) end
 	add(find(workspace, "HotelLobby", "Shell", "Floor", "MarbleFloor"), "lobby", "LOBBY")
 	local wing = find(workspace, "HotelLobby", "BreakfastWing")
 	if wing then
@@ -1303,7 +1557,7 @@ function Map.view(parent, w, h, big)
 			BackgroundColor3 = r.kind == "hall" and "line" or (r.kind == "room" and "off" or "card"), BackgroundTransparency = r.kind == "hall" and 0.35 or 0.1, BorderSizePixel = 0, ZIndex = r.kind == "hall" and 1 or 2, Parent = v.frame,
 		}, {corner(big and 3 or 2)})
 		if r.kind ~= "hall" then stroke("line", 1, 0.45).Parent = f end
-		if big and r.name then label(f, {Size = UDim2.fromScale(1, 1), Text = r.name, TextSize = r.kind == "room" and 8 or 10, Font = F.bold, TextColor3 = "sub", TextXAlignment = CENTER, ZIndex = 3}) end
+		if big and r.name then label(f, {Size = UDim2.fromScale(1, 1), Text = r.name, TextSize = r.kind == "room" and 8 or 10, Font = F.bold, TextColor3 = "sub", TextXAlignment = CENTER, TextWrapped = TWO, ZIndex = 3}) end
 	end
 	v.me = label(v.frame, {AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(16, 16), Text = "▲", TextSize = big and 14 or 11, TextColor3 = WHITE, TextStrokeTransparency = 0.2, TextXAlignment = CENTER, ZIndex = 9})
 	Map.views[#Map.views + 1] = v
@@ -1331,14 +1585,25 @@ function Map.update()
 		if v.holder.Visible and (not v.big or Hub.isOpen) then
 			v.me.Position = UDim2.fromOffset((me.Position.X - Map.box.x0) * v.k, (me.Position.Z - Map.box.z0) * v.k)
 			v.me.Rotation = math.deg(math.atan2(look.X, -look.Z))
+			v.me.Visible = MAIN or me.Position.X < Map.box.x1 + 8 and me.Position.Y > -5
 			local n, s = 0, v.big and 1.5 or 1
 			local function pin(...) n = n + 1 Map.pin(v, n, ...) end
 			local gone = workspace:GetAttribute("GofanDefeated")
-			if not gone then
+			if TWO then
+				if not Two.is("WallBroken") then
+					for _, i in ipairs(Two.list) do pin(i.pos, GOLD, (7 + pulse * 3) * s) end
+					for name, icon in pairs({BreakerBox = "⚡", HammerBench = "🔨", BreakableWall = "🧱"}) do
+						local p, at = Two.prop(name)
+						if p then pin(at, CAT.Goal.col, 8 * s, v.big and icon or "") end
+					end
+				end
+			elseif not gone then
 				for _, d in ipairs(World.drawers) do
 					if d.p.Parent and d.p.Enabled and World.glows(d) then pin(d.pos, GOLD, (7 + pulse * 3) * s) end
 				end
 				for _, l in ipairs(World.loose()) do pin(l.pos, GOLD, (7 + pulse * 3) * s) end
+				local sure = World.sureSpot
+				if sure and not World.glows(sure) then pin(sure.pos, GOLD, (7 + pulse * 3) * s) end
 				local b, f, w = World.benchPrompt(), World.safePrompt(), World.wall()
 				if b then pin(worldPos(b.Parent), CAT.Goal.col, 8 * s, v.big and "🔨" or "") end
 				if f and not workspace:GetAttribute("SafeOpened") then pin(worldPos(f.Parent), CAT.Goal.col, 8 * s, v.big and "🔒" or "") end
@@ -1359,14 +1624,14 @@ function Map.tap(x, z)
 	if not isAlive() then return end
 	if isHidden() then return toast("Leave the hiding spot first", RED) end
 	local at = Vector3.new(x, 1, z)
-	if clearOf(at) < 30 then return toast("Gofan is right there", RED) end
+	if clearOf(at) < 30 then return toast(HIM .. " is right there", RED) end
 	for _, rad in ipairs({0, 2, 4, 6, 8, 11, 14}) do
 		for a = 0, 330, 30 do
 			local p = at + Vector3.new(math.cos(math.rad(a)) * rad, 0, math.sin(math.rad(a)) * rad)
 			for _, r in ipairs(Map.rects) do
 				if p.X > r.x0 + 1 and p.X < r.x1 - 1 and p.Z > r.z0 + 1 and p.Z < r.z1 - 1 and fits(p) then
 					local y = floorAt(p.X, p.Z)
-					if y and y > 0 and y < 3 then
+					if y and y > GAME.low and y < 3 then
 						go(p)
 						return true
 					end
@@ -1386,21 +1651,22 @@ function Move.stamina()
 			local f = k.Function
 			if f and (debug.info(f, "s") or ""):find("PlayerController") then
 				local up = debug.getupvalues(f)
-				if type(up[11]) == "boolean" and type(up[12]) == "number" and typeof(up[16]) == "Instance" and up[16]:IsA("Camera") then Move.fn = f end
+				local n, cam = TWO and 9 or 11, up[TWO and 17 or 16]
+				if type(up[n]) == "boolean" and type(up[n + 1]) == "number" and typeof(cam) == "Instance" and cam:IsA("Camera") then Move.fn, Move.slot = f, n end
 			end
 		end
 		if not Move.fn then Move.char = nil end
 	end
 	if Move.fn then
-		debug.setupvalue(Move.fn, 12, 100)
-		debug.setupvalue(Move.fn, 11, false)
+		debug.setupvalue(Move.fn, Move.slot + 1, 100)
+		debug.setupvalue(Move.fn, Move.slot, false)
 	end
 end
-if MAIN then every(0.4, function() if S.Stamina and isAlive() then Move.stamina() end end) end
+if INGAME then every(0.4, function() if S.Stamina and isAlive() then Move.stamina() end end) end
 function Move.speed()
 	local h = hum()
 	if not h then return end
-	if MAIN then
+	if INGAME then
 		local now = h:GetAttribute("BaseWalkSpeed")
 		if Move.hum ~= h then Move.hum, Move.base = h, now end
 		if now ~= Move.set then Move.base = now end
@@ -1419,10 +1685,22 @@ function Move.speed()
 end
 every(0.25, Move.speed)
 hooks.Speed, hooks.SpeedAmt = Move.speed, Move.speed
+local ghost = {}
+local function solidAgain()
+	for p in pairs(ghost) do p.CanCollide = true end
+	table.clear(ghost)
+end
+undo.ghost = solidAgain
 bind(RunService.Stepped, function()
-	if not (S.Noclip or S.Fly) or not LP.Character or isHidden() then return end
+	if not (S.Noclip or S.Fly or Stay.cf) or not LP.Character or isHidden() then
+		if next(ghost) then solidAgain() end
+		return
+	end
 	for _, p in ipairs(LP.Character:GetDescendants()) do
-		if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+		if p:IsA("BasePart") and p.CanCollide then
+			p.CanCollide = false
+			ghost[p] = true
+		end
 	end
 end)
 function Move.land()
@@ -1448,7 +1726,7 @@ renderStep("PhantomGoofFly", Enum.RenderPriority.Character.Value + 1, function()
 end)
 function Move.jump()
 	local h = hum()
-	if not h or not MAIN then return end
+	if not h or not INGAME then return end
 	if S.Jump then
 		h.UseJumpPower = false
 		if h.JumpHeight ~= 7.2 then h.JumpHeight = 7.2 end
@@ -1580,7 +1858,14 @@ do
 	local logo = new("Frame", {Position = UDim2.fromOffset(12, 9), Size = UDim2.fromOffset(36, 36), BackgroundColor3 = WHITE, Parent = head}, {corner(12), accent(60)})
 	UI.flame = label(logo, {Position = UDim2.fromOffset(0, -3), Size = UDim2.fromScale(1, 1), Text = "🔥", TextSize = 29, TextTransparency = 0.35, TextXAlignment = CENTER})
 	UI.ghost = label(logo, {Size = UDim2.fromScale(1, 1), Text = "👻", TextSize = 21, TextXAlignment = CENTER, ZIndex = 2})
-	local t = label(head, {Position = UDim2.fromOffset(58, 8), Size = UDim2.fromOffset(280, 21), Text = "Phantom Goof Hub", Font = F.black, TextSize = 19, TextColor3 = WHITE})
+	local row = new("Frame", {Position = UDim2.fromOffset(58, 8), Size = UDim2.fromOffset(400, 21), BackgroundTransparency = 1, Parent = head},
+		{new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 9)})})
+	local t = label(row, {AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1), Text = "Phantom Goof Hub", Font = F.black, TextSize = 19, TextColor3 = WHITE, LayoutOrder = 1})
+	local badge = new("Frame", {AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 18), BackgroundColor3 = WHITE, LayoutOrder = 2, Parent = row},
+		{corner(9), new("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)})})
+	tint(badge, "BackgroundColor3", "card")
+	stroke("line", 1, 0.3).Parent = badge
+	label(badge, {AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1), Text = "FREE VERSION", Font = F.black, TextSize = 10, TextColor3 = "b"})
 	UI.shine = new("UIGradient", {Parent = t})
 	local function f() UI.shine.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, WHITE), ColorSequenceKeypoint.new(0.35, C.b), ColorSequenceKeypoint.new(0.6, C.a), ColorSequenceKeypoint.new(1, WHITE)}) end
 	f()
@@ -1588,6 +1873,11 @@ do
 	UI.sub = label(head, {Position = UDim2.fromOffset(58, 29), Size = UDim2.fromOffset(330, 14), Text = "GOOF", TextSize = 11, TextColor3 = "sub"})
 	local chip = new("Frame", {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -54, 0, 15), Size = UDim2.fromOffset(60, 24), BackgroundColor3 = "card", BackgroundTransparency = 0.3, Parent = head}, {corner(12), stroke("line", 1, 0.6)})
 	UI.fps = label(chip, {Size = UDim2.fromScale(1, 1), TextSize = 11, Font = F.bold, TextXAlignment = CENTER, Text = "60 fps"})
+	UI.people = new("Frame", {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -120, 0, 15), Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = "card", BackgroundTransparency = 0.3, Visible = false, Parent = head},
+		{corner(12), stroke("line", 1, 0.6), new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)}),
+			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6)})})
+	UI.peopleDot = new("Frame", {Size = UDim2.fromOffset(7, 7), BackgroundColor3 = GREEN, LayoutOrder = 1, Parent = UI.people}, {corner(4)})
+	UI.peopleText = label(UI.people, {AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1), TextSize = 11, Font = F.bold, LayoutOrder = 2})
 	UI.min = new("TextButton", {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -13, 0, 11), Size = UDim2.fromOffset(33, 31), BackgroundColor3 = "card", BackgroundTransparency = 0.2, Text = "–", Font = F.black, TextSize = 18, TextColor3 = "text", AutoButtonColor = false, ZIndex = 6, Parent = head}, {corner(11), stroke("line", 1, 0.5)})
 end
 draggable(head, wrap)
@@ -1754,6 +2044,35 @@ function UI.tiles(pg, list, perRow)
 	end
 	return g
 end
+function UI.chips(pg, title, names)
+	local c = UI.card(pg, 58)
+	label(c, {Position = UDim2.fromOffset(13, 6), Size = UDim2.new(1, -26, 0, 14), Text = title, TextSize = 10, Font = F.black, TextColor3 = "b"})
+	local chips = {}
+	for i, n in ipairs(names) do
+		local f = new("Frame", {Position = UDim2.new((i - 1) / #names, i == 1 and 11 or 11 - (i - 1) * 3, 0, 25), Size = UDim2.new(1 / #names, -9, 0, 25), BackgroundColor3 = "off", BackgroundTransparency = 0.35, Parent = c}, {corner(9)})
+		local fill = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 1, Parent = f}, {corner(9), accent(20)})
+		local t = label(f, {Size = UDim2.fromScale(1, 1), Text = n, TextSize = 11, Font = F.bold, TextXAlignment = CENTER, TextTransparency = 0.45, ZIndex = 2})
+		chips[n] = {fill = fill, text = t}
+	end
+	return function(n, got, text)
+		local x = chips[n]
+		if text then x.text.Text = text end
+		if x.got == got then return end
+		x.got = got
+		tween(x.fill, 0.3, {BackgroundTransparency = got and 0 or 1})
+		tween(x.text, 0.3, {TextTransparency = got and 0 or 0.45})
+	end
+end
+function UI.values(pg, names)
+	local g = new("Frame", {Size = UDim2.new(1, 0, 0, 52), BackgroundTransparency = 1, LayoutOrder = nextOrder(), Parent = pg})
+	local vals = {}
+	for i, n in ipairs(names) do
+		local f = new("Frame", {Position = UDim2.new(({0, 0.44, 0.74})[i], i > 1 and 6 or 0, 0, 0), Size = UDim2.new(({0.44, 0.3, 0.26})[i], i > 1 and -6 or 0, 1, 0), BackgroundColor3 = "card", BackgroundTransparency = 0.28, Parent = g}, {corner(12), stroke("line", 1, 0.72)})
+		label(f, {Position = UDim2.fromOffset(12, 7), Size = UDim2.new(1, -14, 0, 12), Text = n, TextSize = 10, Font = F.black, TextColor3 = "b"})
+		vals[i] = label(f, {Position = UDim2.fromOffset(12, 21), Size = UDim2.new(1, -14, 0, 22), TextSize = 14, Font = F.bold, TextTruncate = Enum.TextTruncate.AtEnd})
+	end
+	return vals
+end
 do
 	local pg = UI.page("home", "🏠", "Home")
 	local big = new("TextButton", {Size = UDim2.new(1, 0, 0, 62), BackgroundColor3 = "card", BackgroundTransparency = 0.15, Text = "", AutoButtonColor = false, ClipsDescendants = true, LayoutOrder = nextOrder(), Parent = pg}, {corner(16), stroke("line", 1.4, 0.35)})
@@ -1763,60 +2082,55 @@ do
 	local t2 = label(big, {Position = UDim2.fromOffset(60, 32), Size = UDim2.new(1, -140, 0, 16), TextSize = 11, TextColor3 = WHITE, TextTransparency = 0.15, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3})
 	local st = label(big, {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 0), Size = UDim2.new(0, 60, 1, 0), Font = F.black, TextSize = 16, TextColor3 = WHITE, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3})
 	UI.squish(big)
-	local key = MAIN and "AutoWin" or "Join"
-	local function on() return MAIN and S.AutoWin or (not MAIN and S.Join > 1) end
-	onSetting(key, function()
+	local function on() return S.AutoWin and (INGAME or S.Join > 1) end
+	local function show()
 		tween(glow, 0.3, {BackgroundTransparency = on() and 0 or 1})
 		st.Text = on() and "ON" or "OFF"
-	end)
+	end
+	onSetting("AutoWin", show)
+	onSetting("Join", show)
 	if LOBBY then t1.Text = "AUTO FARM" end
 	bind(big.Activated, function()
+		if TWO then return toast("Auto win for chapter 2 is part of Premium", GOLD) end
 		play("switch.wav", 0.4, on() and 0.9 or 1.2)
-		if MAIN then
+		if INGAME then
 			setS("AutoWin", not S.AutoWin)
-		elseif S.Join > 1 then
+		elseif on() then
 			setS("Join", 1)
 			setS("AutoWin", false)
 		else
 			setS("AutoWin", true)
-			setS("Join", 2)
+			if S.Join == 1 then setS("Join", 2) end
 		end
 	end)
 	UI.live[#UI.live + 1] = function()
-		t2.Text = Auto.msg or (MAIN and "Parts, safe, gun, Gofan and the elevator, all by itself" or "Solo elevator, then wins the run by itself")
+		t2.Text = Auto.msg or (MAIN and "Parts, safe, gun, Gofan and the elevator, all by itself" or (TWO and "Fuses, hammer, wall, sewer and forest, all by itself" or "Solo elevator, then wins the run by itself"))
+		if TWO then t2.Text, st.Text = "For chapter 2 this is part of Premium", "👑" end
 	end
-	if MAIN then
-		local c = UI.card(pg, 58)
-		label(c, {Position = UDim2.fromOffset(13, 6), Size = UDim2.new(1, -26, 0, 14), Text = "GUN PARTS", TextSize = 10, Font = F.black, TextColor3 = "b"})
-		local chips = {}
-		for i, n in ipairs(PARTS) do
-			local f = new("Frame", {Position = UDim2.new((i - 1) / #PARTS, i == 1 and 11 or 11 - (i - 1) * 3, 0, 25), Size = UDim2.new(1 / #PARTS, -9, 0, 25), BackgroundColor3 = "off", BackgroundTransparency = 0.35, Parent = c}, {corner(9)})
-			local fill = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 1, Parent = f}, {corner(9), accent(20)})
-			local t = label(f, {Size = UDim2.fromScale(1, 1), Text = n, TextSize = 11, Font = F.bold, TextXAlignment = CENTER, TextTransparency = 0.45, ZIndex = 2})
-			chips[n] = {fill, t}
-		end
-		UI.live[#UI.live + 1] = function()
-			local p = World.parts()
-			for n, x in pairs(chips) do
-				local got = p.gunOut or p.have[n] ~= nil
-				if x.got ~= got then
-					x.got = got
-					tween(x[1], 0.3, {BackgroundTransparency = got and 0 or 1})
-					tween(x[2], 0.3, {TextTransparency = got and 0 or 0.45})
-				end
+	if INGAME then
+		if MAIN then
+			local chip = UI.chips(pg, "GUN PARTS", PARTS)
+			UI.live[#UI.live + 1] = function()
+				local p = World.parts()
+				for _, n in ipairs(PARTS) do chip(n, p.gunOut or p.have[n] ~= nil) end
+			end
+		else
+			local chip = UI.chips(pg, "BASEMENT", {"Fuses", "Head", "Handle", "Hammer", "Wall"})
+			UI.live[#UI.live + 1] = function()
+				local h, built = Two.have(), Two.is("HammerBuilt") == true
+				local n, all, hits = (Two.is("FusesIn") or 0) + (h.Fuse or 0), Two.need("Fuses", 5), Two.is("WallHits") or 0
+				chip("Fuses", n >= all, ("Fuses %d/%d"):format(n, all))
+				chip("Head", built or Two.is("BenchHammerHead") == true or h.HammerHead ~= nil)
+				chip("Handle", built or Two.is("BenchHammerHandle") == true or h.HammerHandle ~= nil)
+				chip("Hammer", built)
+				chip("Wall", Two.is("WallBroken") == true, ("Wall %d/%d"):format(hits, Two.need("WallHits", 9)))
 			end
 		end
-		local g = new("Frame", {Size = UDim2.new(1, 0, 0, 52), BackgroundTransparency = 1, LayoutOrder = nextOrder(), Parent = pg})
-		local vals = {}
-		for i, n in ipairs({"GOFAN", "SAFE CODE", "LIVES"}) do
-			local f = new("Frame", {Position = UDim2.new(({0, 0.44, 0.74})[i], i > 1 and 6 or 0, 0, 0), Size = UDim2.new(({0.44, 0.3, 0.26})[i], i > 1 and -6 or 0, 1, 0), BackgroundColor3 = "card", BackgroundTransparency = 0.28, Parent = g}, {corner(12), stroke("line", 1, 0.72)})
-			label(f, {Position = UDim2.fromOffset(12, 7), Size = UDim2.new(1, -14, 0, 12), Text = n, TextSize = 10, Font = F.black, TextColor3 = "b"})
-			vals[i] = label(f, {Position = UDim2.fromOffset(12, 21), Size = UDim2.new(1, -14, 0, 22), TextSize = 14, Font = F.bold, TextTruncate = Enum.TextTruncate.AtEnd})
-		end
+		local vals = UI.values(pg, {HIM:upper(), TWO and "POWER" or "SAFE CODE", "LIVES"})
 		UI.live[#UI.live + 1] = function()
 			local x = Goofs[1]
-			vals[1].Text = x and ("%dm, %s"):format(x.dist, WORDS[x.state] or "asleep") or (workspace:GetAttribute("GofanDefeated") and "defeated" or "not here")
-			vals[2].Text = World.code() or "?"
+			vals[1].Text = x and ("%dm, %s"):format(x.dist, x.awake and (WORDS[x.state] or "awake") or "asleep") or (workspace:GetAttribute("GofanDefeated") and "defeated" or "not here")
+			vals[2].Text = TWO and (Two.is("PowerOn") and "on" or "off") or World.code() or "?"
 			vals[3].Text = string.rep("❤️", LP:GetAttribute("Lives") or 0)
 		end
 		UI.row(pg, {{"Escape now", function() if not Guard.run() then toast("No safer place right now", RED) end end}, {"Hide now", function() task.spawn(Hide.now) end}, {"Leave hiding", Hide.leave}})
@@ -1832,12 +2146,15 @@ do
 end
 do
 	local pg = UI.page("auto", "⚡", "Auto")
+	if TWO then UI.heading(pg, "Auto win for chapter 2 is part of Premium") end
+	if not TWO then
 	UI.heading(pg, "Single steps, if you don't want the full auto win")
 	UI.toggle(pg, "Find the gun parts", "Searches every drawer, the glowing one first", "AutoParts")
 	UI.toggle(pg, "Open the safe", "Reads the code off the wall and takes the bullets", "AutoSafe")
 	UI.toggle(pg, "Use the workbench", "Drops off the parts and crafts the gun", "AutoBench")
 	UI.toggle(pg, "Shoot Gofan", "Gets behind him, shoots and refills the gun", "AutoShoot")
 	UI.toggle(pg, "Take the elevator", "Gets in as soon as it opens", "AutoEscape")
+	end
 	UI.heading(pg, "When a run is over")
 	UI.segments(pg, "After", {"Stay", "Play again", "Lobby"})
 	UI.heading(pg, "In the lobby, get in this elevator")
@@ -1850,7 +2167,7 @@ do
 end
 do
 	local pg = UI.page("safe", "🛡️", "Safety")
-	UI.toggle(pg, "Escape from Gofan", "Moves you across the hotel before he grabs you", "Guard")
+	UI.toggle(pg, "Escape from " .. HIM, "Moves you far away before he grabs you", "Guard")
 	UI.slider(pg, "Escape when he chases you within", "GuardDist", 25, 110, 5, " studs")
 	UI.toggle(pg, "Also when he only walks by", "Leaves at 40 studs, good for being away", "GuardNear")
 	UI.toggle(pg, "Hold my breath", "Wins the breath minigame when he checks your spot", "AutoBreath")
@@ -1865,9 +2182,12 @@ end
 do
 	local pg = UI.page("esp", "👁️", "ESP")
 	UI.toggle(pg, "Show things through walls", nil, "Esp")
-	UI.tiles(pg, CATS, 2)
-	UI.toggle(pg, "Outlines", "Glow around Gofan and players", "EspGlow")
-	UI.toggle(pg, "Line to Gofan", nil, "EspLine")
+	local list = {}
+	for _, c in ipairs(CATS) do if not (TWO and c.hotel) then list[#list + 1] = c end end
+	UI.tiles(pg, list, 2)
+	UI.heading(pg, TWO and "Gold: something to pick up.  Blue: where it goes" or "Gold: a part for sure.  Orange: nobody looked in there yet")
+	UI.toggle(pg, "Outlines", TWO and "Glow around Quacker, pieces and players" or "Glow around Gofan and players", "EspGlow")
+	UI.toggle(pg, "Line to " .. HIM, nil, "EspLine")
 	UI.slider(pg, "Range", "EspRange", 50, 600, 25, " studs")
 	UI.slider(pg, "Text size", "EspText", 9, 20, 1)
 end
@@ -1876,31 +2196,41 @@ do
 	local c = UI.card(pg, 262)
 	local area = new("TextButton", {Size = UDim2.new(1, -128, 1, 0), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Parent = c})
 	UI.mapArea = area
-	local tip = label(area, {Size = UDim2.fromScale(1, 1), Text = MAIN and "Drawing the map" or "The map works inside the hotel", TextColor3 = "sub", TextXAlignment = CENTER})
+	local tip = label(area, {Size = UDim2.fromScale(1, 1), Text = INGAME and "Drawing the map" or "The map works inside the hotel", TextColor3 = "sub", TextXAlignment = CENTER})
 	UI.mapTip = tip
 	local right = new("Frame", {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 8), Size = UDim2.new(0, 114, 1, -16), BackgroundTransparency = 1, Parent = c}, {new("UIListLayout", {Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder})})
 	local function to(name, get)
 		UI.button(right, name, function()
-			local at = MAIN and isAlive() and get()
+			local at = INGAME and isAlive() and get()
 			if not at then return toast("Not available right now", RED) end
 			if isHidden() then return toast("Leave the hiding spot first", RED) end
-			if clearOf(at) < 30 then return toast("Gofan is right there", RED) end
+			if clearOf(at) < 30 then return toast(HIM .. " is right there", RED) end
 			local p = standNear(at, {4, 5, 3, 6, 8})
 			if p then go(p, at) end
-		end, true, {Size = UDim2.new(1, 0, 0, 30)})
+		end, true, {Size = UDim2.new(1, 0, 0, TWO and 27 or 30)})
 	end
+	if TWO then
+		local function goal(name) return function() local _, at = Two.prop(name) return at end end
+		to("Breaker box", goal("BreakerBox"))
+		to("Workbench", goal("HammerBench"))
+		to("Cracked wall", goal("BreakableWall"))
+	else
 	to("Workbench", function() local p = World.benchPrompt() return p and worldPos(p.Parent) end)
 	to("Safe", function() local p = World.safePrompt() return p and worldPos(p.Parent) end)
 	to("Safe code", function() local w = World.wall() return w and w.Position + w.CFrame.LookVector * 4 end)
-	to("Glowing part", function() for _, d in ipairs(World.drawers) do if d.p.Parent and d.p.Enabled and World.glows(d) then return d.pos end end end)
+	to("Gun part", function()
+		for _, d in ipairs(World.drawers) do if isOpen(d) and World.glows(d) then return d.pos end end
+		return World.sureSpot and World.sureSpot.pos
+	end)
 	to("Elevator", function() local z = World.lift() return z and z.Position end)
+	end
 	to("Teammate", function()
 		for _, pl in ipairs(Players:GetPlayers()) do
 			local r = pl ~= LP and find(pl.Character, "HumanoidRootPart")
 			if r then return r.Position end
 		end
 	end)
-	label(right, {Size = UDim2.new(1, 0, 0, 30), Text = "Tap the map\nto go there", TextSize = 10, TextColor3 = "sub", TextXAlignment = CENTER, LayoutOrder = 999})
+	label(right, {Size = UDim2.new(1, 0, 0, TWO and 22 or 30), Text = "Tap the map\nto go there", TextSize = 10, TextColor3 = "sub", TextXAlignment = CENTER, LayoutOrder = 999})
 	UI.toggle(pg, "Small map on the screen", "Drag it wherever you like", "Mini")
 end
 do
@@ -1917,10 +2247,12 @@ do
 	UI.toggle(pg, "No waiting on buttons", "Doors, drawers and beds react at once", "Instant")
 	UI.heading(pg, "Picture")
 	UI.toggle(pg, "Full brightness", "Works in the blackout too", "Bright")
-	UI.toggle(pg, "No camera shake", nil, "NoShake")
-	UI.toggle(pg, "No film grain", nil, "NoGrain")
-	UI.toggle(pg, "Wide view", nil, "Fov")
-	UI.slider(pg, "Field of view", "FovAmt", 70, 100, 1)
+	if not TWO then
+		UI.toggle(pg, "No camera shake", nil, "NoShake")
+		UI.toggle(pg, "No film grain", nil, "NoGrain")
+		UI.toggle(pg, "Wide view", nil, "Fov")
+		UI.slider(pg, "Field of view", "FovAmt", 70, 100, 1)
+	end
 end
 do
 	local pg = UI.page("set", "⚙️", "Settings")
@@ -1932,7 +2264,7 @@ do
 	UI.toggle(pg, "Come back after a teleport", "Needed for farming run after run", "Reload")
 	UI.toggle(pg, "Don't get kicked for being away", nil, "AntiAfk")
 	UI.button(pg, "Reset all settings", function()
-		for k, v in pairs(DEFAULTS) do if k ~= "Wins" then setS(k, v) end end
+		for k, v in pairs(DEFAULTS) do if not KEEP[k] then setS(k, v) end end
 		toast("Everything is back to normal", GREEN)
 	end, true)
 	UI.button(pg, "Close the hub completely", function() Hub.Unload() end, true)
@@ -1943,11 +2275,11 @@ draggable(mini, mini, nil, function()
 	setS("MiniX", math.floor(mini.Position.X.Offset))
 	setS("MiniY", math.floor(mini.Position.Y.Offset))
 end)
-if MAIN then
+if INGAME then
 	task.spawn(function()
 		local count = 0
 		while alive do
-			if #World.drawers > 0 and pcall(Map.read) and Map.box and #Map.rects ~= count then
+			if (#World.drawers > 0 or #Two.areas > 0) and pcall(Map.read) and Map.box and #Map.rects ~= count then
 				count = #Map.rects
 				for _, v in ipairs(Map.views) do v.frame:Destroy() end
 				Map.views = {}
@@ -2027,6 +2359,7 @@ bind(RunService.RenderStepped, function(dt)
 		UI.shine.Offset = Vector2.new(math.sin(clock * 0.9) * 0.6, 0)
 		UI.ghost.Position = UDim2.fromOffset(0, math.sin(clock * 2.4) * 2)
 		UI.flame.Rotation = math.sin(clock * 5) * 5
+		UI.peopleDot.BackgroundTransparency = 0.3 + 0.3 * math.sin(clock * 3)
 		UI.halo[2].BackgroundTransparency = 0.89 + 0.03 * math.sin(clock * 3)
 		for i, f in ipairs(UI.flames) do
 			f.Size = UDim2.fromOffset(120, 104 + 74 * math.noise(clock * 1.3, i * 0.63) + 30 * math.noise(clock * 3.1, i * 1.7))
@@ -2048,13 +2381,50 @@ bind(RunService.RenderStepped, function(dt)
 		slow = 0
 		if wrap.Visible then
 			UI.fps.Text = ("%d fps"):format(fps)
-			UI.sub.Text = MAIN and ("GOOF  ·  %s%s  ·  wins %d"):format(tostring(workspace:GetAttribute("Difficulty") or "?"), workspace:GetAttribute("CustomRun") and " custom" or "", S.Wins) or ("GOOF  ·  lobby  ·  wins " .. S.Wins)
+			UI.sub.Text = MAIN and ("GOOF  ·  %s%s  ·  wins %d"):format(tostring(workspace:GetAttribute("Difficulty") or "?"), workspace:GetAttribute("CustomRun") and " custom" or "", S.Wins) or ((TWO and "GOOF  ·  chapter 2  ·  wins " or "GOOF  ·  lobby  ·  wins ") .. S.Wins)
 			for _, f in ipairs(UI.live) do
 				pcall(f)
 			end
 		end
 	end
 end)
+local Online = {url = "https://abacus.jasoncameron.dev/", box = "2ar2j2uh0agwnc", len = 120, phase = math.random() * 0.75, miss = 0, again = 0}
+function Online.ask(what, slot)
+	local _, body = pcall(function() return game:HttpGet(Online.url .. what .. "/" .. Online.box .. "/" .. slot) end)
+	body = tostring(body)
+	return tonumber(body:match('"value":%s*(%d+)')) or (body:find("HTTP 404") or body:find("not found")) and 0 or nil
+end
+function Online.show(n)
+	UI.people.Visible = n ~= nil
+	if n then UI.peopleText.Text = (n < 1000 and tostring(n) or ("%.1fk"):format(n / 1000)) .. " online" end
+end
+function Online.step()
+	local now = workspace:GetServerTimeNow()
+	local slot = math.floor(now / Online.len)
+	if S.Slot == slot or os.clock() < Online.again then return end
+	if Online.on and now / Online.len - slot < Online.phase then return end
+	local count = Online.ask("hit", slot)
+	if not count or count == 0 then
+		Online.miss, Online.again = Online.miss + 1, os.clock() + 30
+		if Online.miss > 4 then Online.show(nil) end
+		return
+	end
+	local ago, last = slot - S.Slot, nil
+	S.Slot, Online.on, Online.miss = slot, true, 0
+	save()
+	for i = 1, 3 do
+		last = last or Online.ask("get", slot - 1)
+		if not last and i < 3 then task.wait(5) end
+	end
+	S.People = math.max(count, last or (ago >= 0 and ago <= 2 and S.People or 0))
+	save()
+	Online.show(S.People)
+end
+do
+	local ago = math.floor(workspace:GetServerTimeNow() / Online.len) - S.Slot
+	if S.People > 0 and ago >= 0 and ago <= 2 then Online.show(S.People) end
+end
+every(1, Online.step)
 function Hub.queue()
 	local queue = queue_on_teleport or queueonteleport
 	if not queue or genv.PhantomGoofQueued == game.JobId then return end
@@ -2087,7 +2457,7 @@ function Hub.Unload()
 	if genv.PhantomGoof == Hub then genv.PhantomGoof = nil end
 end
 UI.show("home")
-if not (MAIN or LOBBY) then toast("This hub is made for GOOF [HORROR]", RED) end
+if not (INGAME or LOBBY) then toast("This hub is made for GOOF [HORROR]", RED) end
 if RESUME then
 	Hub.open(false)
 	toast("Phantom Goof Hub is back", GREEN)
