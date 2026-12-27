@@ -1991,7 +1991,7 @@ undo.move = function()
 	Move.options()
 	Light.update()
 end
-local W, H = 588, 334
+local W, H = 588, 352
 local UI = {pages = {}, tabs = 0, order = 0, live = {}}
 local wrap = new("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 8), Size = UDim2.fromOffset(W, H), BackgroundTransparency = 1, Visible = false, ZIndex = 10, Parent = gui})
 local wrapScale = scaled(wrap)
@@ -2049,9 +2049,22 @@ do
 	UI.min = new("TextButton", {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -13, 0, 11), Size = UDim2.fromOffset(33, 31), BackgroundColor3 = "card", BackgroundTransparency = 0.2, Text = "–", Font = F.black, TextSize = 18, TextColor3 = "text", AutoButtonColor = false, ZIndex = 6, Parent = head}, {corner(11), stroke("line", 1, 0.5)})
 end
 draggable(head, wrap)
-local side = new("Frame", {Position = UDim2.fromOffset(10, 58), Size = UDim2.fromOffset(116, H - 68), BackgroundTransparency = 1, ZIndex = 4, Parent = win})
+local side = new("Frame", {Position = UDim2.fromOffset(10, 58), Size = UDim2.fromOffset(116, H - 86), BackgroundTransparency = 1, ZIndex = 4, Parent = win})
 local marker = new("Frame", {Size = UDim2.new(1, 0, 0, 31), BackgroundColor3 = WHITE, ZIndex = 1, Parent = side}, {corner(12), accent(20)})
-local body = new("Frame", {Position = UDim2.fromOffset(134, 58), Size = UDim2.fromOffset(W - 144, H - 68), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 4, Parent = win})
+local body = new("Frame", {Position = UDim2.fromOffset(134, 58), Size = UDim2.fromOffset(W - 144, H - 86), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 4, Parent = win})
+do
+	local link = "https://discord.gg/N3phTc7mke"
+	local foot = new("TextButton", {AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -7), Size = UDim2.fromOffset(0, 18), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 4, Parent = win},
+		{new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8)})})
+	label(foot, {AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1), RichText = true, Text = "<u>" .. link .. "</u>", Font = F.bold, TextSize = 11, TextColor3 = "b", LayoutOrder = 1})
+	label(foot, {AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1), Text = "Join for more!", Font = F.bold, TextSize = 11, TextColor3 = "text", LayoutOrder = 2})
+	bind(foot.Activated, function()
+		local copy = setclipboard or toclipboard
+		local ok = copy ~= nil and pcall(copy, link)
+		play("clickfast.wav", 0.3)
+		toast(ok and "Invite copied, paste it in your browser" or "Your executor can't copy, type it in by hand", ok and GREEN or RED)
+	end)
+end
 function UI.show(id)
 	if UI.open == id then return end
 	UI.open = id
