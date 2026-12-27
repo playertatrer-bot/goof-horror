@@ -19,6 +19,9 @@ local GAME = {
 	lobby = 115294138309655,
 	main = 124370608654419,
 	two = 122257432108029,
+	ladder = Vector3.new(600, -1.4, 384),
+	trap = Vector3.new(600, 45.5, 824),
+	swing = 1.1,
 	drawer = 3.2,
 	land = 0.25,
 	sure = "Room129",
@@ -53,6 +56,7 @@ local CAT = {}
 for _, c in ipairs(CATS) do CAT[c.id] = c end
 local DEFAULTS = {
 	AutoWin = false, AutoParts = false, AutoSafe = false, AutoBench = false, AutoShoot = false, AutoEscape = false,
+	Chapter = 1,
 	After = 1, Join = 1, CGoofs = 1, CSpeed = 1, CHear = 1, CHide = true,
 	Guard = true, GuardDist = 55, GuardNear = false, AutoTaser = true, AutoBreath = true,
 	Alerts = true, AlertSound = true, AlertEdge = true, AlertBuzz = true,
@@ -421,6 +425,11 @@ function Stay.on(p, look)
 	r.AssemblyLinearVelocity = Vector3.zero
 	return true
 end
+function Stay.put(v)
+	Stay.cf = CFrame.new(v)
+	local r = root()
+	if r then r.CFrame, r.AssemblyLinearVelocity = Stay.cf, Vector3.zero end
+end
 function Stay.off() Stay.cf = nil end
 if INGAME then
 	bind(RunService.Heartbeat, function()
@@ -774,7 +783,7 @@ function Start.close()
 	end
 	return true
 end
-if MAIN then every(0.5, function() if autoOn() then Start.close() end end) end
+if INGAME then every(0.5, function() if autoOn() then Start.close() end end) end
 local Breath = {off = {}, id = 0}
 function Breath.take()
 	if not INGAME or not getconnections or #Breath.off > 0 then return end
@@ -1231,11 +1240,159 @@ function Auto.step()
 	Auto.say(#p.missing > 0 and "Still missing: " .. table.concat(p.missing, ", ") or "Waiting for the others to bring their parts")
 	return nil
 end
-local Queue = {}
-function Queue.chapter()
-	local n = 1
-	return n
+Two.tries = {}
+function Two.collect()
+	local best, bs, blocked
+	local r = root().Position
+	for _, i in ipairs(Two.items()) do
+		if i.name ~= "CageKey" and (i.name ~= "Fuse" or not Two.is("PowerOn")) then
+			local d = (i.pos - r).Magnitude + (Two.tries[i.m] or 0) * 1000
+			if clearOf(i.pos) <= SAFE_GAP then
+				blocked = i
+			elseif not bs or d < bs then
+				best, bs = i, d
+			end
+		end
+	end
+	if not best then
+		if blocked then Auto.blocked = {pos = blocked.pos, what = "the last pieces"} end
+		return false
+	end
+	Auto.say("Picking up the " .. (Two.names[best.name] or "piece"))
+	local tries = Two.tries[best.m] or 0
+	if tries > 0 then Stay.on(best.pos) else go(standNear(best.pos, {2, 3, 4, 5}) or best.pos, best.pos) end
+	task.wait(settle() + 0.3)
+	if best.p.Parent and best.p.Enabled then press(best.p) end
+	if not waitFor(function() return not best.p.Parent or not best.p.Enabled end, 1) then
+		Two.tries[best.m] = tries + 1
+	end
+	return true
 end
+function Two.hand(name, action, what, msg, off, done)
+	local p, at = Two.prop(name, action)
+	if not p then return false end
+	if not Auto.clear(at, what, QUICK_GAP) then return nil end
+	Auto.say(msg)
+	p.MaxActivationDistance = math.max(p.MaxActivationDistance, 10)
+	return use(p, at + off, at, done)
+end
+function Two.atWall()
+	local p, at = Two.prop("BreakableWall")
+	if p and not (Stay.cf and (flat(Stay.cf.Position) - flat(at)).Magnitude < 7) then Stay.on(at - Vector3.new(0, 0, 5), at) end
+	return p, at
+end
+function Two.smash()
+	local p, at = Two.prop("BreakableWall")
+	if not p or not Two.carried(LP).Sledgehammer then
+		Auto.say("Waiting for the sledgehammer")
+		return nil
+	end
+	Auto.blocked = nil
+	if not Auto.clear(at, "the wall", QUICK_GAP) then
+		Auto.wait()
+		return nil
+	end
+	Auto.stuck = nil
+	local hits = Two.is("WallHits") or 0
+	Auto.say(("Smashing the wall, %d/%d"):format(hits, Two.need("WallHits", 9)))
+	Two.atWall()
+	if hits ~= Two.hits then Two.hits, Two.hitAt = hits, os.clock() end
+	if hits == 0 or os.clock() - Two.hitAt > GAME.swing then
+		p.MaxActivationDistance = math.max(p.MaxActivationDistance, 10)
+		press(p)
+	end
+	waitFor(function() return Two.is("WallHits") ~= hits or Two.is("WallBroken") end, 0.06)
+	return true
+end
+function Two.ladder()
+	local cut = Two.is("SewerCutAt")
+	if not cut or LP:GetAttribute("InCutscene") or workspace:GetServerTimeNow() - cut < 15 then
+		Auto.say("Waiting for the chase to start")
+		Stay.put(Vector3.new(304, 120, 160))
+		return nil
+	end
+	Auto.say("Running from Quacker")
+	Stay.put(GAME.ladder)
+	if not waitFor(function() return LP:GetAttribute("Escaped") end, 1.5) then return nil end
+	Stay.off()
+	return true
+end
+function Two.forest()
+	Stay.off()
+	if LP:GetAttribute("InCutscene") or not Two.is("ForestGo") then
+		Auto.say(LP:GetAttribute("InCutscene") and "Climbing out of the sewer" or "Waiting for the others")
+		return nil
+	end
+	Auto.say("To the end of the forest")
+	local r = root()
+	r.CFrame, r.AssemblyLinearVelocity = CFrame.new(GAME.trap), Vector3.zero
+	waitFor(function() return LP:GetAttribute("FallAt") or Two.is("TrapSprung") end, 2)
+	return true
+end
+function Two.step()
+	if not autoOn() then
+		if Auto.msg then Auto.say(nil) end
+		Auto.setDown()
+		return nil
+	end
+	if LP:GetAttribute("EndScreen") then return Auto.finish() end
+	if Auto.stale() then return nil end
+	if Auto.left and Two.is("RunStartedAt") ~= Auto.run then Auto.left, Auto.counted = nil, nil end
+	Auto.run = Two.is("RunStartedAt")
+	if not isAlive() then return Auto.dead() end
+	if not Auto.run or LP:GetAttribute("IntroPlaying") then
+		Auto.say("Waiting for the match to start")
+		return nil
+	end
+	if LP:GetAttribute("PlayingDead") or LP:GetAttribute("QuackerGrabs") then
+		Stay.off()
+		Auto.say("He got you, tap to break free")
+		return nil
+	end
+	if isHidden() then
+		Auto.say("Hiding")
+		return nil
+	end
+	local fell = LP:GetAttribute("FallAt")
+	if fell or Two.is("RunOver") then
+		Stay.off()
+		Auto.say("Falling into the pit, that ends the run")
+		return nil
+	end
+	if LP:GetAttribute("Escaped") then return wants("TwoOut") and Two.forest() or nil end
+	if Two.is("WallBroken") then return wants("TwoOut") and Two.ladder() or nil end
+	if Two.is("HammerBuilt") then return wants("TwoWall") and Two.smash() or nil end
+	if Two.is("HammerCutscene") then
+		Auto.say("Building the sledgehammer")
+		if wants("TwoWall") then Two.atWall() end
+		return nil
+	end
+	Auto.blocked = nil
+	if wants("TwoParts") and Two.collect() then
+		Auto.stuck = nil
+		return true
+	end
+	local mine = Two.carried(LP)
+	if wants("TwoPower") then
+		local did
+		if mine.Fuse and not Two.is("PowerOn") then
+			did = Two.hand("BreakerBox", "Insert", "the breaker box", "Putting the fuses in", Vector3.new(0, 0, 4), function() return not Two.carried(LP).Fuse end)
+		elseif mine.HammerHead or mine.HammerHandle then
+			did = Two.hand("HammerBench", "Put", "the workbench", "Bringing the hammer pieces", Vector3.zero, function() local c = Two.carried(LP) return not c.HammerHead and not c.HammerHandle end)
+		elseif Two.is("BenchHammerHead") and Two.is("BenchHammerHandle") then
+			did = Two.hand("HammerBench", "Build", "the workbench", "Building the sledgehammer", Vector3.zero, function() return Two.is("HammerCutscene") or Two.is("HammerBuilt") end)
+		end
+		if did then
+			Auto.stuck = nil
+			return true
+		end
+	end
+	if Auto.wait() then return nil end
+	Auto.say(wants("TwoPower") and "Waiting for the others" or "Got everything I can carry")
+	return nil
+end
+local Queue = {}
+function Queue.chapter() return S.Chapter end
 function Queue.pick()
 	local all, r = find(workspace, "Lobby", "Elevators"), root()
 	local best, bd
@@ -1344,8 +1501,7 @@ if LOBBY then
 		end)
 	end)
 end
-Auto.play = MAIN and Auto.step or Queue.step
-if TWO then Auto.play = function() end end
+Auto.play = MAIN and Auto.step or TWO and Two.step or Queue.step
 task.spawn(function()
 	while alive do
 		local ok, did = pcall(Auto.play)
@@ -2123,6 +2279,7 @@ function UI.chapter(pg, n, sub)
 			setS("AutoWin", false)
 			return
 		end
+		setS("Chapter", n)
 		if S.Join == 1 or n == 2 then setS("Join", 2) end
 		setS("AutoWin", true)
 	end)
@@ -2180,11 +2337,9 @@ end
 do
 	local pg = UI.page("home", "🏠", "Home")
 	UI.big(pg, "🏆", LOBBY and "AUTO FARM" or "AUTO WIN", function()
-		if TWO then return false, "For chapter 2 this is part of Premium", "👑" end
 		return S.AutoWin and (INGAME or S.Join > 1) or false,
 			Auto.msg or (MAIN and "Parts, safe, gun, Gofan and the elevator, all by itself" or (TWO and "Fuses, hammer, wall, sewer and forest, all by itself" or "Solo elevator, then wins the run by itself"))
 	end, function(on)
-		if TWO then return toast("Auto win for chapter 2 is part of Premium", GOLD) end
 		if INGAME then return setS("AutoWin", not on) end
 		if on then
 			setS("Join", 1)
@@ -2224,6 +2379,8 @@ do
 	else
 		UI.heading(pg, "Where to")
 		UI.segments(pg, "Join", {"Off", "Solo", "Custom", "Hard"})
+		UI.heading(pg, "Which chapter (custom games only have the first)")
+		UI.segments(pg, "Chapter", {"Chapter 1", "Chapter 2"})
 		UI.heading(pg, "When a run is over")
 		UI.segments(pg, "After", {"Stay", "Play again", "Lobby"})
 		local c = UI.card(pg, 40)
@@ -2257,12 +2414,15 @@ do
 end
 do
 	local pg = UI.page("two", "🦆", "Chapter 2")
-	UI.big(pg, "🏆", "AUTO WIN", function() return false, "For chapter 2 this is part of Premium", "👑" end, function() toast("Auto win for chapter 2 is part of Premium", GOLD) end)
+	UI.chapter(pg, 2, "Fuses, hammer, wall, sewer and forest, all by itself")
 	UI.status(pg, 2)
+	UI.heading(pg, "Premium wins this chapter in 5 seconds")
 	UI.heading(pg, "Show through walls")
 	UI.kinds(pg, {{"Goof", "Mr. Quacker"}, {"Part", "Fuses, hammer", "EspFuse"}, {"Goal", "Box, bench, wall", "EspPlace"}, {"Hide", "Hiding spots"}})
 	UI.heading(pg, "Go there")
 	UI.spots(pg, 2)
+	UI.heading(pg, "When a run is over")
+	UI.segments(pg, "After", {"Stay", "Play again", "Lobby"})
 	UI.heading(pg, "Works in chapter 2 too")
 	for _, x in ipairs({{"🛡️", "Safety", "Escape from Quacker, holding your breath, warnings"}, {"🗺️", "Map", "All rooms and pieces, tap it to go there"}, {"🏃", "Player", "Speed, fly, walk through walls, endless stamina"}}) do
 		local c = UI.card(pg, 40)
