@@ -65,11 +65,11 @@ local DEFAULTS = {
 	Mini = true, MiniX = 14, MiniY = 64,
 	Stamina = true, Speed = false, SpeedAmt = 30, Noclip = false, Fly = false, FlyAmt = 45, Jump = false, Third = false, ThirdAmt = 10, Instant = false,
 	Bright = false, NoShake = false, NoGrain = false, Fov = false, FovAmt = 90,
-	AntiAfk = true, Reload = true, UiScale = 100, Theme = 1, Wins = 0, Slot = 0, People = 0,
+	AntiAfk = true, Reload = true, UiScale = 100, Theme = 1, Wins = 0, Slot = 0, People = 0, End1 = "", End2 = "",
 }
-local KEEP = {Wins = true, Slot = true, People = true, FarmAt = true, FarmFrom = true, FarmWins = true}
+local KEEP = {Wins = true, Slot = true, People = true, End1 = true, End2 = true, FarmAt = true, FarmFrom = true, FarmWins = true}
 local ONLY_RESUME = {AutoWin = true, AutoParts = true, AutoSafe = true, AutoBench = true, AutoShoot = true, AutoEscape = true, Join = true, Fly = true, Noclip = true,
-	TwoParts = true, TwoPower = true, TwoWall = true, TwoOut = true}
+	TwoParts = true, TwoPower = true, TwoWall = true, TwoOut = true, Ending = true}
 local S = {}
 for k, v in pairs(DEFAULTS) do S[k] = v end
 pcall(function()
@@ -1115,7 +1115,7 @@ local function toLobby()
 	game:GetService("TeleportService"):Teleport(GAME.lobby, LP, {returning = true})
 end
 if INGAME then
-	bind(Fire.gun:WaitForChild("Victory", 30).OnClientEvent, function()
+	bind(Fire.gun:WaitForChild("Victory", 30).OnClientEvent, function(...)
 		local from = workspace:GetAttribute("RunStartedAt")
 		Auto.time = from and workspace:GetServerTimeNow() - from
 	end)
@@ -2324,6 +2324,21 @@ do
 		{"Cracked wall", UI.jump(2, goal("BreakableWall"))},
 	}}
 end
+function UI.got(n)
+	local k, now = "End" .. n, LP:GetAttribute(n == 1 and "Endings" or "Ch2Endings")
+	if LOBBY and now and S[k] ~= LP.UserId .. "|" .. now then S[k], saveAt = LP.UserId .. "|" .. now, os.clock() + 0.6 end
+	return S[k]:match("^" .. LP.UserId .. "|(.*)$") or ""
+end
+if LOBBY then every(2, function() UI.got(1) UI.got(2) end) end
+function UI.ending(pg, n, key, id, icon, name, how)
+	local c = UI.card(pg, 46)
+	label(c, {Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0, 26, 1, 0), Text = icon, TextSize = 17, TextXAlignment = CENTER})
+	local t = label(c, {Position = UDim2.fromOffset(44, 7), Size = UDim2.new(1, -140, 0, 17), Text = name, Font = F.bold})
+	label(c, {Position = UDim2.fromOffset(44, 24), Size = UDim2.new(1, -140, 0, 14), Text = how, TextSize = 11, TextColor3 = "sub", TextTruncate = Enum.TextTruncate.AtEnd})
+	local place = {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -9, 0.5, 0), Size = UDim2.fromOffset(82, 28)}
+	UI.button(c, "👑 Premium", function() toast("Unlocking endings is part of Premium", GOLD) end, true, place)
+	UI.live[#UI.live + 1] = function() t.Text = name .. (("," .. UI.got(n) .. ","):find("," .. key .. ",", 1, true) and "  ✅" or "") end
+end
 function UI.spots(pg, n)
 	local row = {}
 	for i, x in ipairs(UI.places[n]) do
@@ -2392,6 +2407,10 @@ do
 	local pg = UI.page("one", "🏨", "Chapter 1")
 	UI.chapter(pg, 1, "Parts, safe, gun, Gofan and the elevator, all by itself")
 	UI.status(pg, 1)
+	UI.heading(pg, "Unlock the 3 endings")
+	UI.ending(pg, 1, "Escaped", "Out1", "🚪", "Escaped", "Shoot Gofan and get out in time")
+	UI.ending(pg, 1, "LeftBehind", "Left1", "🔥", "Left Behind", "Shoot Gofan and let the elevator leave")
+	UI.ending(pg, 1, "Betrayal", "Betrayal", "💔", "Betrayal", "Shoot your teammate instead, needs 2 players")
 	UI.heading(pg, "Show through walls")
 	UI.kinds(pg, {{"Goof", "Gofan"}, {"Part", "Gun parts", "EspPart"}, {"Goal", "Bench, safe, lift", "EspGoal"}, {"Code", "Safe code"}, {"Drawer", "Drawers to check"}, {"Hide", "Hiding spots"}})
 	UI.heading(pg, "Go there")
@@ -2417,6 +2436,9 @@ do
 	UI.chapter(pg, 2, "Fuses, hammer, wall, sewer and forest, all by itself")
 	UI.status(pg, 2)
 	UI.heading(pg, "Premium wins this chapter in 5 seconds")
+	UI.heading(pg, "Unlock the 2 endings")
+	UI.ending(pg, 2, "Escaped", "Out2", "🚪", "Escaped", "Get out through the sewer")
+	UI.ending(pg, 2, "LeftBehind", "Left2", "🔥", "Left Behind", "Stay when a teammate gets out, needs 2 players")
 	UI.heading(pg, "Show through walls")
 	UI.kinds(pg, {{"Goof", "Mr. Quacker"}, {"Part", "Fuses, hammer", "EspFuse"}, {"Goal", "Box, bench, wall", "EspPlace"}, {"Hide", "Hiding spots"}})
 	UI.heading(pg, "Go there")
