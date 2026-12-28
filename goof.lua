@@ -2057,11 +2057,14 @@ do
 		{new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8)})})
 	label(foot, {AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1), RichText = true, Text = "<u>" .. link .. "</u>", Font = F.bold, TextSize = 11, TextColor3 = "b", LayoutOrder = 1})
 	label(foot, {AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1), Text = "Join for more!", Font = F.bold, TextSize = 11, TextColor3 = "text", LayoutOrder = 2})
-	bind(foot.Activated, function()
+	function UI.invite(yes, no, col)
 		local copy = setclipboard or toclipboard
 		local ok = copy ~= nil and pcall(copy, link)
+		toast(ok and yes or no, col or (ok and GREEN or RED))
+	end
+	bind(foot.Activated, function()
 		play("clickfast.wav", 0.3)
-		toast(ok and "Invite copied, paste it in your browser" or "Your executor can't copy, type it in by hand", ok and GREEN or RED)
+		UI.invite("Invite copied, paste it in your browser", "Your executor can't copy, type it in by hand")
 	end)
 end
 function UI.show(id)
@@ -2350,7 +2353,7 @@ function UI.ending(pg, n, key, icon, name, how)
 	local t = label(c, {Position = UDim2.fromOffset(44, 7), Size = UDim2.new(1, -140, 0, 17), Text = name, Font = F.bold})
 	label(c, {Position = UDim2.fromOffset(44, 24), Size = UDim2.new(1, -140, 0, 14), Text = how, TextSize = 11, TextColor3 = "sub", TextTruncate = Enum.TextTruncate.AtEnd})
 	local place = {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -9, 0.5, 0), Size = UDim2.fromOffset(82, 28)}
-	UI.button(c, "👑 Premium", function() toast("Unlocking endings is part of Premium", GOLD) end, true, place)
+	UI.button(c, "👑 Premium", function() UI.invite("Get Premium in our Discord, the invite is copied", "Get Premium in our Discord: discord.gg/N3phTc7mke", GOLD) end, true, place)
 	UI.live[#UI.live + 1] = function() t.Text = name .. (("," .. UI.got(n) .. ","):find("," .. key .. ",", 1, true) and "  ✅" or "") end
 end
 function UI.spots(pg, n)
