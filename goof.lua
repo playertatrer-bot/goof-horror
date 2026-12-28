@@ -65,7 +65,7 @@ local DEFAULTS = {
 	Mini = true, MiniX = 14, MiniY = 64,
 	Stamina = true, Speed = false, SpeedAmt = 30, Noclip = false, Fly = false, FlyAmt = 45, Jump = false, Third = false, ThirdAmt = 10, Instant = false,
 	Bright = false, NoShake = false, NoGrain = false, Fov = false, FovAmt = 90,
-	AntiAfk = true, Reload = true, UiScale = 100, Theme = 1, Wins = 0, Slot = 0, People = 0, End1 = "", End2 = "",
+	AntiAfk = true, Reload = true, UiScale = 100, Theme = 1, Language = "auto", Wins = 0, Slot = 0, People = 0, End1 = "", End2 = "",
 }
 local KEEP = {Wins = true, Slot = true, People = true, End1 = true, End2 = true}
 local ONLY_RESUME = {AutoWin = true, AutoParts = true, AutoSafe = true, AutoBench = true, AutoShoot = true, AutoEscape = true, Join = true, Fly = true, Noclip = true}
@@ -155,6 +155,82 @@ every(0.4, function()
 		save()
 	end
 end)
+local Lang = {now = "en", words = {}, forms = {}, memo = {}, kept = 0, shown = {}, count = 0, file = "PhantomGoofWords.json", id = "5edda61828", names = {
+	{"en", "English"}, {"es", "Español"}, {"pt", "Português (Brasil)"}, {"fr", "Français"}, {"de", "Deutsch"}, {"it", "Italiano"}, {"nl", "Nederlands"},
+	{"pl", "Polski"}, {"tr", "Türkçe"}, {"ru", "Русский"}, {"uk", "Українська"}, {"ar", "العربية"}, {"hi", "हिन्दी"}, {"id", "Bahasa Indonesia"},
+	{"fil", "Filipino"}, {"vi", "Tiếng Việt"}, {"th", "ไทย"}, {"ja", "日本語"}, {"ko", "한국어"}, {"zh", "简体中文"}, {"tw", "繁體中文"}}}
+local function T(s)
+	if Lang.now == "en" then return s end
+	if Lang.memo[s] then return Lang.memo[s] end
+	local got, nums, i = Lang.words[s], {}, 0
+	if not got then
+		local form = Lang.words[(s:gsub("%d+%.?%d*", function(n) nums[#nums + 1] = n return "#" end))]
+		if form then got = form:gsub("#", function() i = i + 1 return nums[i] end) end
+	end
+	for _, f in ipairs(got and {} or Lang.forms) do
+		local parts = {s:match(f.find)}
+		if parts[1] then
+			got = f.show:gsub("[#{]}?", function(m)
+				i = i + 1
+				if m == "#" then return parts[i] end
+				return (parts[i]:gsub("[^,]+", function(w) local gap, word = w:match("^(%s*)(.*)$") return gap .. T(word) end))
+			end)
+			break
+		end
+	end
+	Lang.kept = Lang.kept + 1
+	if Lang.kept > 500 then Lang.memo, Lang.kept = {}, 0 end
+	Lang.memo[s] = got or s
+	return got or s
+end
+local function put(o, text)
+	if Lang.shown[o] == text then return end
+	if not Lang.shown[o] then
+		Lang.count = Lang.count + 1
+		if Lang.count % 200 == 0 then for x in pairs(Lang.shown) do if not x.Parent then Lang.shown[x] = nil end end end
+	end
+	Lang.shown[o] = text
+	o.Text = T(text)
+end
+function Lang.use(code, words)
+	Lang.now, Lang.words, Lang.forms, Lang.memo, Lang.kept = code, words, {}, {}, 0
+	for text, show in pairs(words) do
+		if text:find("{}", 1, true) then
+			local find = text:gsub("[%(%)%.%%%+%-%*%?%[%]%^%$]", "%%%0"):gsub("{}", "(.-)"):gsub("#", "(%%d+%%.?%%d*)")
+			table.insert(Lang.forms, {find = "^" .. find .. "$", show = show, len = #text})
+		end
+	end
+	table.sort(Lang.forms, function(a, b) return a.len > b.len end)
+	for o, text in pairs(Lang.shown) do o.Text = T(text) end
+end
+function Lang.wanted()
+	if S.Language ~= "auto" then return S.Language end
+	local id = game:GetService("LocalizationService").RobloxLocaleId:lower()
+	if id:find("^zh") then return (id:find("tw") or id:find("hk") or id:find("hant")) and "tw" or "zh" end
+	id = id:match("^%a+")
+	if id == "tl" then id = "fil" end
+	for _, n in ipairs(Lang.names) do if n[1] == id then return id end end
+	return "en"
+end
+function Lang.load()
+	if Lang.all then return Lang.all end
+	local ok, data = pcall(function()
+		local url = SOURCE_URL:gsub("[^/]+$", "languages.json")
+		return HttpService:JSONDecode(url ~= "" and game:HttpGet(url) or readfile("PhantomGoofLanguages.json"))
+	end)
+	if ok and type(data) == "table" and data.texts then
+		Lang.all = data
+		return data
+	end
+end
+pcall(function()
+	local code = Lang.wanted()
+	if code == "en" or not isfile(Lang.file) then return end
+	local d = HttpService:JSONDecode(readfile(Lang.file))
+	if d.code ~= code then return end
+	Lang.use(code, d.words)
+	Lang.fresh = d.id == Lang.id
+end)
 local WHITE, BLACK = Color3.new(1, 1, 1), Color3.new()
 local RED, GREEN, GOLD = Color3.fromRGB(255, 62, 62), Color3.fromRGB(110, 232, 150), Color3.fromRGB(255, 214, 80)
 local C, tinted = {}, {}
@@ -208,7 +284,7 @@ local function label(parent, props)
 	})
 	if props.TextColor3 == nil then props.TextColor3 = "text" end
 	for k, v in pairs(props) do
-		if k == "TextColor3" and type(v) == "string" then tint(o, k, v) else o[k] = v end
+		if k == "TextColor3" and type(v) == "string" then tint(o, k, v) elseif k == "Text" then put(o, v) else o[k] = v end
 	end
 	o.Parent = parent
 	return o
@@ -322,7 +398,8 @@ do
 	local arrow = label(box, {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -25, 0.5, 0), Size = UDim2.fromOffset(26, 26), Text = "▲", TextSize = 19, TextColor3 = RED, TextXAlignment = CENTER})
 	Banner.edge = edge
 	function Banner.show(title, sub, pos)
-		Banner.title.Text, Banner.sub.Text = title, sub
+		put(Banner.title, title)
+		put(Banner.sub, sub)
 		local rel = workspace.CurrentCamera.CFrame:PointToObjectSpace(pos)
 		arrow.Rotation = math.deg(math.atan2(rel.X, -rel.Z))
 		if Banner.on then return end
@@ -348,13 +425,14 @@ do
 			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8)})})
 	label(pill, {Text = "🔥", TextSize = 14, Size = UDim2.fromOffset(18, 32), LayoutOrder = 1})
 	local text = label(pill, {TextSize = 12, Font = F.bold, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0), LayoutOrder = 2})
-	local stop = new("TextButton", {Size = UDim2.fromOffset(52, 24), BackgroundColor3 = RED, Text = "STOP", Font = F.bold, TextSize = 11, TextColor3 = WHITE, LayoutOrder = 3, Parent = pill}, {corner(12)})
+	local stop = new("TextButton", {Size = UDim2.fromOffset(52, 24), BackgroundColor3 = RED, Font = F.bold, TextSize = 11, TextColor3 = WHITE, LayoutOrder = 3, Parent = pill}, {corner(12)})
+	put(stop, "STOP")
 	bind(stop.Activated, function() if Status.cancel then Status.cancel() end end)
 	function Status.set(msg, cancel)
 		hold.Visible = msg ~= nil
 		if not msg then return end
 		Status.cancel = cancel
-		if text.Text ~= msg then text.Text = msg end
+		put(text, msg)
 	end
 end
 local edges = {}
@@ -1601,7 +1679,7 @@ local Esp = {want = {}, tags = {}, glows = {}}
 function Esp.scan()
 	local want = {}
 	local function add(key, cat, text, part, model, glow)
-		if S[CAT[cat].key] then want[key] = {cat = CAT[cat], text = text, part = part, model = model, glow = model or glow} end
+		if S[CAT[cat].key] then want[key] = {cat = CAT[cat], text = cat == "Player" and text or T(text), part = part, model = model, glow = model or glow} end
 	end
 	if S.Esp and MAIN then
 		local me = root()
@@ -2115,7 +2193,7 @@ do
 end
 draggable(head, wrap)
 local side = new("Frame", {Position = UDim2.fromOffset(10, 58), Size = UDim2.fromOffset(116, H - 86), BackgroundTransparency = 1, ZIndex = 4, Parent = win})
-local marker = new("Frame", {Size = UDim2.new(1, 0, 0, 31), BackgroundColor3 = WHITE, ZIndex = 1, Parent = side}, {corner(12), accent(20)})
+local marker = new("Frame", {Size = UDim2.new(1, 0, 0, 28), BackgroundColor3 = WHITE, ZIndex = 1, Parent = side}, {corner(11), accent(20)})
 local body = new("Frame", {Position = UDim2.fromOffset(134, 58), Size = UDim2.fromOffset(W - 144, H - 86), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 4, Parent = win})
 do
 	local link = "https://discord.gg/N3phTc7mke"
@@ -2149,9 +2227,9 @@ function UI.show(id)
 end
 local function nextOrder() UI.order = UI.order + 1 return UI.order end
 function UI.page(id, icon, text)
-	local y = UI.tabs * 33
+	local y = UI.tabs * 29.5
 	UI.tabs = UI.tabs + 1
-	local b = new("TextButton", {Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 31), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 2, Parent = side})
+	local b = new("TextButton", {Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 2, Parent = side})
 	label(b, {Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0, 20, 1, 0), Text = icon, TextSize = 14, TextXAlignment = CENTER})
 	local t = label(b, {Position = UDim2.fromOffset(37, 0), Size = UDim2.new(1, -38, 1, 0), Text = text, TextSize = 13, Font = F.bold, TextColor3 = C.sub})
 	tinted[#tinted + 1] = function() t.TextColor3 = UI.open == id and WHITE or C.sub end
@@ -2256,7 +2334,8 @@ function UI.segments(pg, key, names)
 	local pill = new("Frame", {Position = UDim2.fromOffset(4, 4), Size = UDim2.new(1 / #names, -8, 1, -8), BackgroundColor3 = WHITE, Parent = r}, {corner(10), accent(15)})
 	local texts = {}
 	for i, n in ipairs(names) do
-		local b = new("TextButton", {Position = UDim2.fromScale((i - 1) / #names, 0), Size = UDim2.fromScale(1 / #names, 1), BackgroundTransparency = 1, Text = n, Font = F.bold, TextSize = 12, TextColor3 = C.sub, ZIndex = 2, Parent = r})
+		local b = new("TextButton", {Position = UDim2.fromScale((i - 1) / #names, 0), Size = UDim2.fromScale(1 / #names, 1), BackgroundTransparency = 1, Font = F.bold, TextSize = 12, TextColor3 = C.sub, ZIndex = 2, Parent = r})
+		put(b, n)
 		texts[i] = b
 		bind(b.Activated, function()
 			setS(key, i)
@@ -2305,7 +2384,7 @@ function UI.chips(pg, title, names)
 	end
 	return function(n, got, text)
 		local x = chips[n]
-		if text then x.text.Text = text end
+		if text then put(x.text, text) end
 		if x.got == got then return end
 		x.got = got
 		tween(x.fill, 0.3, {BackgroundTransparency = got and 0 or 1})
@@ -2333,7 +2412,8 @@ function UI.big(pg, icon, title, get, press)
 	local was
 	local function show()
 		local on, sub, word = get()
-		t2.Text, st.Text = sub, word or (on and "ON" or "OFF")
+		put(t2, sub)
+		put(st, word or (on and "ON" or "OFF"))
 		if on ~= was then
 			was = on
 			tween(glow, 0.3, {BackgroundTransparency = on and 0 or 1})
@@ -2420,7 +2500,7 @@ function UI.ending(pg, n, key, icon, name, how)
 	label(c, {Position = UDim2.fromOffset(44, 24), Size = UDim2.new(1, -140, 0, 14), Text = how, TextSize = 11, TextColor3 = "sub", TextTruncate = Enum.TextTruncate.AtEnd})
 	local place = {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -9, 0.5, 0), Size = UDim2.fromOffset(82, 28)}
 	UI.button(c, "👑 Premium", function() UI.invite("Get Premium in our Discord, the invite is copied", "Get Premium in our Discord: discord.gg/N3phTc7mke", GOLD) end, true, place)
-	UI.live[#UI.live + 1] = function() t.Text = name .. (("," .. UI.got(n) .. ","):find("," .. key .. ",", 1, true) and "  ✅" or "") end
+	UI.live[#UI.live + 1] = function() put(t, name .. (("," .. UI.got(n) .. ","):find("," .. key .. ",", 1, true) and "  ✅" or "")) end
 end
 function UI.spots(pg, n)
 	local row = {}
@@ -2469,8 +2549,8 @@ do
 		local vals = UI.values(pg, {HIM:upper(), TWO and "POWER" or "SAFE CODE", "LIVES"})
 		UI.live[#UI.live + 1] = function()
 			local x = Goofs[1]
-			vals[1].Text = x and ("%dm, %s"):format(x.dist, x.awake and (WORDS[x.state] or "awake") or "asleep") or (workspace:GetAttribute("GofanDefeated") and "defeated" or "not here")
-			vals[2].Text = TWO and (Two.is("PowerOn") and "on" or "off") or World.code() or "?"
+			put(vals[1], x and ("%dm, %s"):format(x.dist, x.awake and (WORDS[x.state] or "awake") or "asleep") or (workspace:GetAttribute("GofanDefeated") and "defeated" or "not here"))
+			put(vals[2], TWO and (Two.is("PowerOn") and "on" or "off") or World.code() or "?")
 			vals[3].Text = string.rep("❤️", LP:GetAttribute("Lives") or 0)
 		end
 		UI.row(pg, {{"Escape now", function() if not Guard.run() then toast("No safer place right now", RED) end end}, {"Hide now", function() task.spawn(Hide.now) end}, {"Leave hiding", Hide.leave}})
@@ -2483,7 +2563,7 @@ do
 		UI.segments(pg, "After", {"Stay", "Play again", "Lobby"})
 		local c = UI.card(pg, 40)
 		local t = label(c, {Position = UDim2.fromOffset(13, 0), Size = UDim2.new(1, -26, 1, 0), TextSize = 12, Font = F.bold})
-		UI.live[#UI.live + 1] = function() t.Text = ("Tokens %s   ·   Wins with this hub %d"):format(tostring(LP:GetAttribute("Tokens") or 0), S.Wins) end
+		UI.live[#UI.live + 1] = function() put(t, ("Tokens %s   ·   Wins with this hub %d"):format(tostring(LP:GetAttribute("Tokens") or 0), S.Wins)) end
 	end
 end
 do
@@ -2619,6 +2699,50 @@ do
 	end, true)
 	UI.button(pg, "Close the hub completely", function() Hub.Unload() end, true)
 end
+function Lang.pick(quiet)
+	local code = Lang.wanted()
+	if code == Lang.now and (code == "en" or Lang.fresh) then return end
+	if code == "en" then return Lang.use(code, {}) end
+	task.spawn(function()
+		local data = Lang.load()
+		if not alive or Lang.wanted() ~= code then return end
+		local i = data and table.find(data.langs, code)
+		if not i then return quiet or toast("This language couldn't be loaded, try again in a moment", RED) end
+		local words = {}
+		for text, list in pairs(data.texts) do words[text] = list[i] end
+		Lang.use(code, words)
+		Lang.fresh = true
+		pcall(function() writefile(Lang.file, HttpService:JSONEncode({id = data.id, code = code, words = words})) end)
+	end)
+end
+do
+	local pg = UI.page("lang", "🌐", "Language")
+	local fills = {}
+	local function choice(parent, code, name, props)
+		local b = new("TextButton", {Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = "card", BackgroundTransparency = 0.28, Text = "", AutoButtonColor = false, LayoutOrder = nextOrder(), Parent = parent}, {corner(11), stroke("line", 1, 0.6)})
+		for k, v in pairs(props or {}) do b[k] = v end
+		fills[code] = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 1, Parent = b}, {corner(11), accent(15)})
+		label(b, {Size = UDim2.fromScale(1, 1), Text = name, Font = F.bold, TextSize = 12, TextXAlignment = CENTER, ZIndex = 2})
+		UI.squish(b)
+		bind(b.Activated, function()
+			play("switch.wav", 0.3, 1.1)
+			setS("Language", code)
+		end)
+	end
+	UI.heading(pg, "Language")
+	choice(pg, "auto", "Same as my Roblox app")
+	local rows = math.ceil(#Lang.names / 3)
+	local g = new("Frame", {Size = UDim2.new(1, 0, 0, rows * 42 - 6), BackgroundTransparency = 1, LayoutOrder = nextOrder(), Parent = pg})
+	for i, n in ipairs(Lang.names) do
+		local x, y = (i - 1) % 3, math.floor((i - 1) / 3)
+		choice(g, n[1], n[2], {Size = UDim2.new(1 / 3, -4, 0, 36), Position = UDim2.new(x / 3, x * 2, 0, y * 42)})
+	end
+	onSetting("Language", function(v)
+		for code, f in pairs(fills) do tween(f, 0.2, {BackgroundTransparency = code == v and 0 or 1}) end
+	end)
+end
+hooks.Language = function() Lang.pick() end
+Lang.pick(true)
 local mini = new("Frame", {Position = UDim2.fromOffset(S.MiniX, S.MiniY), Size = UDim2.fromOffset(152, 146), BackgroundColor3 = "bg", BackgroundTransparency = 0.25, Active = true, Visible = false, ZIndex = 5, Parent = gui}, {corner(14), stroke("line", 1.2, 0.35)})
 scaled(mini)
 draggable(mini, mini, nil, function()
@@ -2731,7 +2855,7 @@ bind(RunService.RenderStepped, function(dt)
 		slow = 0
 		if wrap.Visible then
 			UI.fps.Text = ("%d fps"):format(fps)
-			UI.sub.Text = MAIN and ("GOOF  ·  %s%s  ·  wins %d"):format(tostring(workspace:GetAttribute("Difficulty") or "?"), workspace:GetAttribute("CustomRun") and " custom" or "", S.Wins) or ((TWO and "GOOF  ·  chapter 2  ·  wins " or "GOOF  ·  lobby  ·  wins ") .. S.Wins)
+			put(UI.sub, MAIN and ("GOOF  ·  %s%s  ·  wins %d"):format(tostring(workspace:GetAttribute("Difficulty") or "?"), workspace:GetAttribute("CustomRun") and ", custom" or "", S.Wins) or ((TWO and "GOOF  ·  chapter 2  ·  wins " or "GOOF  ·  lobby  ·  wins ") .. S.Wins))
 			for _, f in ipairs(UI.live) do
 				pcall(f)
 			end
@@ -2746,7 +2870,7 @@ function Online.ask(what, slot)
 end
 function Online.show(n)
 	UI.people.Visible = n ~= nil
-	if n then UI.peopleText.Text = (n < 1000 and tostring(n) or ("%.1fk"):format(n / 1000)) .. " online" end
+	if n then put(UI.peopleText, (n < 1000 and tostring(n) or ("%.1fk"):format(n / 1000)) .. " online") end
 end
 function Online.step()
 	local now = workspace:GetServerTimeNow()
