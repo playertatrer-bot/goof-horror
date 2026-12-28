@@ -1428,6 +1428,69 @@ function Queue.custom(e)
 	end
 	return false
 end
+function Queue.walk(e)
+	local want, zone = S.Join, e.Zone
+	local goal = (zone.CFrame * CFrame.new((math.random() - 0.5) * zone.Size.X * 0.4, 0, (math.random() - 0.5) * zone.Size.Z * 0.4)).Position
+	local low, front = zone.Position - Vector3.new(0, zone.Size.Y / 2 - 2.5, 0), nil
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Include
+	rp.FilterDescendantsInstances = {e}
+	for _, d in ipairs({zone.CFrame.LookVector, -zone.CFrame.LookVector, zone.CFrame.RightVector, -zone.CFrame.RightVector}) do
+		local out = d * (math.max(zone.Size.X, zone.Size.Z) / 2 + 4.5)
+		if not workspace:Raycast(low, out, rp) then front = low + out break end
+	end
+	if not front then return nil end
+	local path = game:GetService("PathfindingService"):CreatePath({AgentRadius = 1.8, AgentHeight = 5, AgentCanJump = true})
+	local function check()
+		if LP:GetAttribute("LobbyElevator") then return "in" end
+		if not alive or S.Join ~= want or e:GetAttribute("State") ~= "Waiting" or (e:GetAttribute("Count") or 0) > 0 or not isAlive() then return "off" end
+	end
+	local function follow(way)
+		for i = 2, #way do
+			local t, jump = os.clock(), way[i].Action == Enum.PathWaypointAction.Jump
+			while true do
+				local done = check()
+				if done then return done end
+				local h, to = hum(), way[i].Position
+				if h.Sit or jump then h.Sit, h.Jump, jump = false, true, nil end
+				h:MoveTo(to)
+				if flat(to - root().Position).Magnitude < 2.5 then break end
+				if os.clock() - t > 2.5 then
+					h.Jump = true
+					return nil
+				end
+				task.wait(0.08)
+			end
+		end
+	end
+	Queue.walking = true
+	local done
+	for _ = 1, 6 do
+		done = check()
+		if done then break end
+		if (flat(front) - flat(root().Position)).Magnitude > 5 then
+			local ok = pcall(function() path:ComputeAsync(root().Position, front) end)
+			done = check()
+			if done then break end
+			if ok and path.Status == Enum.PathStatus.Success then
+				done = follow(path:GetWaypoints())
+			else
+				hum():MoveTo(front)
+				task.wait(1)
+			end
+			done = done or check()
+			if done then break end
+		end
+		if (flat(front) - flat(root().Position)).Magnitude <= 5 then
+			done = follow({front, {Position = goal}})
+			if not done then waitFor(check, 0.6) done = check() end
+			if done then break end
+		end
+	end
+	Queue.walking = nil
+	if done == "off" and isAlive() then hum():MoveTo(root().Position) end
+	return done
+end
 function Queue.step()
 	if S.Join == 1 then
 		if Auto.msg then Auto.say(nil) end
@@ -1482,8 +1545,10 @@ function Queue.step()
 		task.wait(0.5)
 		return nil
 	end
-	Auto.say("Getting in the elevator")
+	Auto.say("Walking to the elevator")
 	Queue.went = S.Join
+	if Queue.walk(pick) then return nil end
+	Auto.say("Getting in the elevator")
 	local r, z = root(), pick.Zone.Position
 	r.CFrame = CFrame.new(z.X, r.Position.Y, z.Z)
 	r.AssemblyLinearVelocity = Vector3.zero
@@ -1846,8 +1911,9 @@ function Move.speed()
 		end
 	else
 		Move.base = Move.base or h.WalkSpeed
-		if S.Speed then h.WalkSpeed = S.SpeedAmt elseif Move.set then h.WalkSpeed = Move.base end
-		Move.set = S.Speed or nil
+		local fast = S.Speed and not Queue.walking
+		if fast then h.WalkSpeed = S.SpeedAmt elseif Move.set then h.WalkSpeed = Move.base end
+		Move.set = fast or nil
 	end
 end
 every(0.25, Move.speed)
